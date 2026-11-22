@@ -25,7 +25,7 @@ import { filterRecords, imageFileExtensionFromUri, isImageUri, splitPinned, type
 import SyncStatusLine from '../components/home/SyncStatusLine';
 import TypeFilterMenu from '../components/home/TypeFilterMenu';
 import PasteBar from '../components/home/PasteBar';
-import AddButton from '../components/home/AddButton';
+import AddButton, { ADD_BUTTON_SIZE, FLOATING_GAP } from '../components/home/AddButton';
 import RecordRow from '../components/home/RecordRow';
 import RecordDetailSheet from '../components/home/RecordDetailSheet';
 import { Toast, useToast } from '../components/Toast';
@@ -222,8 +222,9 @@ export default function HomeScreen({ navigation }: any) {
   const pending = sync.pendingClipboard;
 
   // iOS content runs under the translucent tab bar; Android lays it out above.
-  const floatBottom = (Platform.OS === 'ios' ? tabBarHeight : 0) + 8;
-  const FLOAT_ROW_HEIGHT = 64; // the 刚复制 bar; the ＋ (56) sits in the same row
+  // Same gap above the tab bar as between the ＋ and the bar.
+  const floatBottom = (Platform.OS === 'ios' ? tabBarHeight : 0) + FLOATING_GAP;
+  const FLOAT_ROW_HEIGHT = ADD_BUTTON_SIZE; // ＋ and the 刚复制 capsule share this height
   // On iOS the list's automatic content inset already clears the tab bar,
   // so only the floating row needs extra room.
   const listBottom = 8 + FLOAT_ROW_HEIGHT + 24;
@@ -399,8 +400,7 @@ const styles = StyleSheet.create({
     right: Space.page,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    minHeight: 64,
+    gap: FLOATING_GAP,
   },
   pasteBar: { flex: 1 },
   statusAlone: { paddingHorizontal: Space.page * 2, paddingTop: 4, paddingBottom: 8 },

@@ -4,6 +4,10 @@ import { useTheme } from '../../theme/ThemeContext';
 import FloatingSurface from '../FloatingSurface';
 
 export const ADD_BUTTON_SIZE = 56;
+/** Corner radius shared by the ＋ and the 刚复制 bar: capsule on iOS, Material on Android. */
+export const FLOATING_RADIUS = Platform.OS === 'android' ? 16 : ADD_BUTTON_SIZE / 2;
+/** Space between the ＋ and the bar, matching the space above the tab bar. */
+export const FLOATING_GAP = 12;
 
 /**
  * ＋ at the bottom-left of 记录: a glass circle on iOS 26+, a blurred circle
@@ -12,10 +16,9 @@ export const ADD_BUTTON_SIZE = 56;
  */
 export default function AddButton({ onPress }: { onPress: () => void }) {
   const { colors } = useTheme();
-  const radius = Platform.OS === 'android' ? 16 : ADD_BUTTON_SIZE / 2;
 
   return (
-    <FloatingSurface radius={radius} elevation={6} style={styles.size}>
+    <FloatingSurface radius={FLOATING_RADIUS} elevation={6} style={styles.size}>
       <Pressable
         onPress={onPress}
         accessibilityRole="button"

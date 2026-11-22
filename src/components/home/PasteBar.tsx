@@ -2,6 +2,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, t
 import { useTheme } from '../../theme/ThemeContext';
 import { FontSize, Radius } from '../../theme/tokens';
 import FloatingSurface from '../FloatingSurface';
+import { ADD_BUTTON_SIZE, FLOATING_RADIUS } from './AddButton';
 
 type Props = {
   text: string;
@@ -45,28 +46,31 @@ export default function PasteBar({ text, style, uploading, onUpload, onOpen }: P
   );
 
   return (
-    <FloatingSurface radius={Radius.sheet} style={style}>
+    <FloatingSurface radius={FLOATING_RADIUS} style={[{ height: ADD_BUTTON_SIZE }, style]}>
       {content}
     </FloatingSurface>
   );
 }
 
 const styles = StyleSheet.create({
+  // Same height as the ＋. The 上传 pill sits 6pt in from the capsule's
+  // edge so its curve follows the bar's; the text starts clear of the left
+  // rounded end.
   content: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 12,
-    paddingLeft: 16,
-    paddingRight: 12,
+    paddingLeft: 22,
+    paddingRight: 6,
   },
   body: { flex: 1, minWidth: 0 },
-  kicker: { fontSize: FontSize.min },
-  value: { fontSize: 15, marginTop: 1 },
+  kicker: { fontSize: FontSize.min, lineHeight: 15 },
+  value: { fontSize: 15, lineHeight: 20 },
   button: {
-    minWidth: 64,
-    height: 34,
-    paddingHorizontal: 16,
+    minWidth: 72,
+    height: 44,
+    paddingHorizontal: 18,
     borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
