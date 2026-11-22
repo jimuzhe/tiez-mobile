@@ -10,7 +10,7 @@ export const FLOATING_RADIUS = Platform.OS === 'android' ? 16 : ADD_BUTTON_SIZE 
 export const FLOATING_GAP = 12;
 
 /**
- * ＋ at the bottom-left of 记录: a glass circle on iOS 26+, a blurred circle
+ * ＋ at the bottom-right of 记录: a glass circle on iOS 26+, a blurred circle
  * on older iOS, and a Material FAB (rounded square, elevated surface) on
  * Android. It opens an empty upload sheet.
  */

@@ -234,7 +234,7 @@ export default function HomeScreen({ navigation }: any) {
   }, [navigation]);
 
   // System large title and the search bar in the navigation bar. ＋ lives at
-  // the bottom-left (see the floating row below).
+  // the bottom-right (see the floating row below).
   useLayoutEffect(() => {
     navigation.setOptions({
       headerSearchBarOptions: {
@@ -368,7 +368,6 @@ export default function HomeScreen({ navigation }: any) {
           The iOS 26 tab bar is centred by the system and can't be moved, and
           a 56pt circle beside it would collide on narrow phones. */}
       <View style={[styles.floatRow, { bottom: floatBottom }]} pointerEvents="box-none">
-        <AddButton onPress={() => openUpload()} />
         {pending ? (
           <PasteBar
             text={pending}
@@ -378,6 +377,7 @@ export default function HomeScreen({ navigation }: any) {
             onOpen={() => openUpload(pending)}
           />
         ) : null}
+        <AddButton onPress={() => openUpload()} />
       </View>
       <Toast message={toast.message} anim={toast.anim} bottom={floatBottom + FLOAT_ROW_HEIGHT + 12} />
       <RecordDetailSheet
@@ -400,6 +400,7 @@ const styles = StyleSheet.create({
     right: Space.page,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-end',
     gap: FLOATING_GAP,
   },
   pasteBar: { flex: 1 },
