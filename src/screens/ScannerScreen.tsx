@@ -36,6 +36,7 @@ import * as VideoThumbnails from 'expo-video-thumbnails';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import ImageView from "react-native-image-viewing";
 import { useTheme } from '../theme/ThemeContext';
+import { tabBarOccupiedHeight } from '../theme/tokens';
 import { useHaptics } from '../context/HapticContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -908,7 +909,7 @@ export default function ScannerScreen() {
           <View style={{ width: 40 }} />
         </View>
 
-        <View style={{ flex: 1, paddingBottom: (isKeyboardVisible || isPlusMenuOpen) ? 0 : 85 }}>
+        <View style={{ flex: 1, paddingBottom: (isKeyboardVisible || isPlusMenuOpen) ? 0 : tabBarOccupiedHeight(insets.bottom) + 4 }}>
           <FlatList
             ref={flatListRef}
             data={messages}
