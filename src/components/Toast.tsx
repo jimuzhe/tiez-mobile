@@ -58,5 +58,5 @@ const styles = StyleSheet.create({
     borderRadius: Radius.pill,
     zIndex: 999,
   },
-  text: { fontSize: FontSize.control, fontWeight: '600', textAlign: 'center' },
+  text: { fontSize: 15, fontWeight: '600', textAlign: 'center' },
 });

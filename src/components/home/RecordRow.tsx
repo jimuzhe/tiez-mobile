@@ -1,18 +1,9 @@
 import { memo } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { FontSize, Radius } from '../../theme/tokens';
+import { FontSize, monospace, Radius, Space } from '../../theme/tokens';
 import { formatRelativeTime } from '../../lib/sync';
-import { displayText, isImageUri, sourceLabel, uniqueTags, type HomeRecord, type RecordKind } from '../../lib/records';
-
-const KIND_ICON: Record<RecordKind, keyof typeof Feather.glyphMap> = {
-  text: 'file-text',
-  image: 'image',
-  link: 'link',
-  code: 'code',
-  rich: 'type',
-};
+import { displayText, isImageUri, sourceLabel, uniqueTags, type HomeRecord } from '../../lib/records';
 
 type Props = {
   record: HomeRecord;
@@ -24,17 +15,17 @@ type Props = {
   onTagPress: (tag: string) => void;
 };
 
+/** One row of an inset grouped list: content, then "来源 · 时间 · #标签". */
 function RecordRow({ record, isFirst, isLast, activeTag, onPress, onLongPress, onTagPress }: Props) {
   const { colors } = useTheme();
   const showThumb = record.kind === 'image' && isImageUri(record.content);
   const tags = uniqueTags(record.tags);
-  const meta = `${sourceLabel(record.source_app)} · ${formatRelativeTime(record.timestamp)}`;
 
   return (
     <View
       style={[
         styles.group,
-        { backgroundColor: colors.panel, borderColor: colors.line },
+        { backgroundColor: colors.panel },
         isFirst && styles.first,
         isLast && styles.last,
       ]}
@@ -43,52 +34,37 @@ function RecordRow({ record, isFirst, isLast, activeTag, onPress, onLongPress, o
         onPress={() => onPress(record)}
         onLongPress={() => onLongPress(record)}
         delayLongPress={350}
+        android_ripple={{ color: colors.fill }}
         accessibilityRole="button"
         accessibilityHint="轻点复制，长按查看详情"
-        style={({ pressed }) => [
-          styles.row,
-          !isFirst && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
-          pressed && { backgroundColor: colors.chip },
-        ]}
+        style={({ pressed }) => [styles.row, pressed && Platform.OS === 'ios' && { backgroundColor: colors.fill }]}
       >
-        {showThumb ? (
-          <Image source={{ uri: record.content }} style={[styles.thumb, { backgroundColor: colors.chip }]} resizeMode="cover" />
-        ) : (
-          <View style={[styles.icon, { backgroundColor: colors.chip }]}>
-            <Feather name={KIND_ICON[record.kind]} size={14} color={colors.secondaryText} />
-          </View>
-        )}
-        <View style={styles.body}>
-          <Text style={[styles.text, { color: colors.text }]} numberOfLines={2}>
-            {displayText(record)}
-          </Text>
-          <View style={styles.meta}>
-            {record.is_pinned ? (
-              <View style={styles.pin}>
-                <View style={[styles.pinDot, { backgroundColor: colors.accent }]} />
-                <Text style={[styles.metaText, { color: colors.accent }]}>固定</Text>
-              </View>
-            ) : null}
-            {record.kind === 'image' ? <Text style={[styles.metaText, { color: colors.mutedText }]}>图片</Text> : null}
-            {tags.map((tag) => (
-              <Pressable
-                key={tag}
-                onPress={() => onTagPress(tag)}
-                hitSlop={4}
-                accessibilityRole="button"
-                accessibilityLabel={`只看标签 ${tag}`}
-                style={[
-                  styles.tag,
-                  { backgroundColor: activeTag === tag ? colors.accent : colors.accentSoft },
-                ]}
-              >
-                <Text style={[styles.tagText, { color: activeTag === tag ? colors.onAccent : colors.accent }]}>{tag}</Text>
-              </Pressable>
-            ))}
-            <Text style={[styles.metaText, styles.metaFlex, { color: colors.mutedText }]} numberOfLines={1}>
-              {meta}
+        <View style={[styles.inner, !isFirst && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line }]}>
+          <View style={styles.body}>
+            <Text
+              style={[styles.text, { color: colors.text }, record.kind === 'code' && styles.code]}
+              numberOfLines={2}
+            >
+              {displayText(record)}
+            </Text>
+            <Text style={[styles.meta, { color: colors.mutedText }]} numberOfLines={1}>
+              {sourceLabel(record.source_app)} · {formatRelativeTime(record.timestamp)}
+              {tags.map((tag) => (
+                <Text
+                  key={tag}
+                  onPress={() => onTagPress(tag)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`只看标签 ${tag}`}
+                  style={activeTag === tag ? { color: colors.text, fontWeight: '600' } : undefined}
+                >
+                  {` · #${tag}`}
+                </Text>
+              ))}
             </Text>
           </View>
+          {showThumb ? (
+            <Image source={{ uri: record.content }} style={[styles.thumb, { backgroundColor: colors.fill }]} resizeMode="cover" />
+          ) : null}
         </View>
       </Pressable>
     </View>
@@ -98,44 +74,21 @@ function RecordRow({ record, isFirst, isLast, activeTag, onPress, onLongPress, o
 export default memo(RecordRow);
 
 const styles = StyleSheet.create({
-  group: {
-    marginHorizontal: 16,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    overflow: 'hidden',
-  },
-  first: {
-    borderTopWidth: 1,
-    borderTopLeftRadius: Radius.card,
-    borderTopRightRadius: Radius.card,
-  },
-  last: {
-    borderBottomWidth: 1,
-    borderBottomLeftRadius: Radius.card,
-    borderBottomRightRadius: Radius.card,
-  },
-  row: {
+  group: { marginHorizontal: Space.page, overflow: 'hidden' },
+  first: { borderTopLeftRadius: Radius.list, borderTopRightRadius: Radius.list },
+  last: { borderBottomLeftRadius: Radius.list, borderBottomRightRadius: Radius.list },
+  row: { paddingLeft: Space.rowX },
+  // The separator starts at the text, like system inset grouped lists.
+  inner: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-  },
-  icon: {
-    width: 28,
-    height: 28,
-    borderRadius: Radius.icon,
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 12,
+    paddingVertical: Space.rowY,
+    paddingRight: Space.rowX,
   },
-  thumb: { width: 44, height: 44, borderRadius: Radius.icon },
   body: { flex: 1, minWidth: 0 },
-  text: { fontSize: FontSize.body, lineHeight: 20 },
-  meta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-  metaText: { fontSize: FontSize.caption },
-  metaFlex: { flexShrink: 1 },
-  pin: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  pinDot: { width: 5, height: 5, borderRadius: 3 },
-  tag: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: Radius.pill },
-  tagText: { fontSize: FontSize.tag, fontWeight: '500' },
+  text: { fontSize: FontSize.body, lineHeight: 21 },
+  code: { fontFamily: monospace, fontSize: FontSize.code, lineHeight: 19 },
+  meta: { fontSize: FontSize.secondary, marginTop: 3 },
+  thumb: { width: 48, height: 48, borderRadius: Radius.thumb },
 });

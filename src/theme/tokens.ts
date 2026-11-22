@@ -1,32 +1,39 @@
-// Shape and type scale shared with the desktop macOS theme.
+import { Platform } from 'react-native';
+
+// Sizes shared with the desktop app, one step larger for touch.
+
+/** 0, 2, 4, 6, 8, 10, 12, 16, 20, 24, then multiples of 4. */
+export const Space = {
+  page: 16,
+  rowX: 16,
+  rowY: 11,
+} as const;
+
 export const Radius = {
-  card: 16,
-  control: 12,
-  icon: 8,
+  /** Inset grouped lists and text boxes. */
+  list: 12,
+  /** Sheets and floating panels. */
+  sheet: 18,
+  thumb: 8,
   pill: 999,
 } as const;
 
 export const FontSize = {
-  body: 15,
-  control: 13,
-  meta: 12,
-  caption: 11,
-  tag: 10,
+  largeTitle: 34,
+  body: 16,
+  secondary: 13,
+  min: 12,
+  /** Code is set a little smaller so the monospace line length matches. */
+  code: 14,
 } as const;
 
-/** Floating tab bar geometry, so screens can keep content clear of it. */
-export const TabBar = {
-  height: 62,
-  sideInset: 16,
-  /** Gap below the bar on devices without a home indicator. */
-  minBottomGap: 12,
+export const Motion = {
+  press: 120,
+  open: 180,
+  panel: 240,
 } as const;
 
-export function tabBarBottomGap(safeAreaBottom: number) {
-  return safeAreaBottom > 0 ? Math.max(safeAreaBottom - 10, TabBar.minBottomGap) : TabBar.minBottomGap;
-}
+export const monospace = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
-/** Total space the floating tab bar takes up from the bottom edge. */
-export function tabBarOccupiedHeight(safeAreaBottom: number) {
-  return TabBar.height + tabBarBottomGap(safeAreaBottom);
-}
+/** Disabled controls are the one place opacity is used. */
+export const DISABLED_OPACITY = 0.45;

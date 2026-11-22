@@ -36,7 +36,7 @@ import * as VideoThumbnails from 'expo-video-thumbnails';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import ImageView from "react-native-image-viewing";
 import { useTheme } from '../theme/ThemeContext';
-import { tabBarOccupiedHeight } from '../theme/tokens';
+import { useBottomTabBarHeight } from 'react-native-bottom-tabs';
 import { useHaptics } from '../context/HapticContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -112,6 +112,9 @@ export default function ScannerScreen() {
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const { hapticLevel, triggerHaptic } = useHaptics();
   const insets = useSafeAreaInsets();
+  // iOS lays content under the translucent system tab bar; Android does not.
+  const tabBarHeight = useBottomTabBarHeight() ?? 0;
+  const tabBarInset = Platform.OS === 'ios' ? tabBarHeight : 0;
 
   // 悬浮菜单状态
   const [menuConfig, setMenuConfig] = useState<{
@@ -909,7 +912,7 @@ export default function ScannerScreen() {
           <View style={{ width: 40 }} />
         </View>
 
-        <View style={{ flex: 1, paddingBottom: (isKeyboardVisible || isPlusMenuOpen) ? 0 : tabBarOccupiedHeight(insets.bottom) + 4 }}>
+        <View style={{ flex: 1, paddingBottom: (isKeyboardVisible || isPlusMenuOpen) ? 0 : tabBarInset }}>
           <FlatList
             ref={flatListRef}
             data={messages}

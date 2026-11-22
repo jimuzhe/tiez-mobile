@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Linking,
+  Platform,
   Pressable,
   RefreshControl,
   SectionList,
@@ -11,21 +12,21 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
+import { useBottomTabBarHeight } from 'react-native-bottom-tabs';
 import * as Clipboard from 'expo-clipboard';
 import * as MediaLibrary from 'expo-media-library';
 import * as LegacyFileSystem from 'expo-file-system/legacy';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
-import { FontSize, Radius, tabBarOccupiedHeight } from '../theme/tokens';
+import { FontSize, Radius, Space } from '../theme/tokens';
 import { useHomeSync } from '../hooks/useHomeSync';
 import { filterRecords, imageFileExtensionFromUri, isImageUri, splitPinned, type HomeRecord, type RecordFilter } from '../lib/records';
-import HomeHeader from '../components/home/HomeHeader';
-import ClipboardCard from '../components/home/ClipboardCard';
-import FilterBar from '../components/home/FilterBar';
+import SyncStatusLine from '../components/home/SyncStatusLine';
+import TypeFilterMenu from '../components/home/TypeFilterMenu';
+import PasteBar from '../components/home/PasteBar';
 import RecordRow from '../components/home/RecordRow';
 import RecordDetailSheet from '../components/home/RecordDetailSheet';
-import ComposeSheet from '../components/home/ComposeSheet';
 import { Toast, useToast } from '../components/Toast';
 
 type Section = { key: 'pinned' | 'recent'; title: string; data: HomeRecord[] };
@@ -33,13 +34,12 @@ type Section = { key: 'pinned' | 'recent'; title: string; data: HomeRecord[] };
 export default function HomeScreen({ navigation }: any) {
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
-  const insets = useSafeAreaInsets();
+  const tabBarHeight = useBottomTabBarHeight() ?? 0;
   const sync = useHomeSync();
   const toast = useToast();
 
   const [refreshing, setRefreshing] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [composeOpen, setComposeOpen] = useState(false);
   const [detail, setDetail] = useState<HomeRecord | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<RecordFilter>('all');
@@ -216,48 +216,91 @@ export default function HomeScreen({ navigation }: any) {
     return { sections: out, hiddenCount: Math.max(0, recent.length - limit) };
   }, [extraPages, filter, isFiltering, pageSize, query, sync.records, tag]);
 
-  const bottomSpace = tabBarOccupiedHeight(insets.bottom) + 24;
   const unconfigured = sync.status.state === 'unconfigured';
   const firstLoad = sync.status.state === 'syncing' && sync.records.length === 0;
+  const pending = sync.pendingClipboard;
+
+  // iOS content runs under the translucent tab bar; Android lays it out above.
+  const floatBottom = (Platform.OS === 'ios' ? tabBarHeight : 0) + 8;
+  const PASTE_BAR_HEIGHT = 64;
+  const listBottom = floatBottom + (pending ? PASTE_BAR_HEIGHT + 8 : 0) + 16;
+
+  const openUpload = useCallback((text?: string) => {
+    navigation.navigate('Upload', text ? { text } : undefined);
+  }, [navigation]);
+
+  // System large title, search bar in the navigation bar and a ＋ button.
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerSearchBarOptions: {
+        placeholder: '搜索',
+        hideWhenScrolling: false,
+        autoCapitalize: 'none',
+        cancelButtonText: '取消',
+        textColor: colors.text,
+        tintColor: colors.text,
+        headerIconColor: colors.mutedText,
+        hintTextColor: colors.mutedText,
+        onChangeText: (e: { nativeEvent: { text: string } }) => setQuery(e.nativeEvent.text),
+        onCancelButtonPress: () => setQuery(''),
+        onClose: () => setQuery(''),
+      },
+      headerRight: () => (
+        <Pressable
+          onPress={() => openUpload()}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="上传"
+          android_ripple={{ color: colors.fill, borderless: true, radius: 20 }}
+          style={styles.headerButton}
+        >
+          <Feather name="plus" size={22} color={colors.text} />
+        </Pressable>
+      ),
+    });
+  }, [colors, navigation, openUpload]);
 
   const header = (
     <View>
-      {sync.pendingClipboard ? (
-        <ClipboardCard text={sync.pendingClipboard} uploading={uploading} onUpload={() => void uploadTexts([sync.pendingClipboard!])} />
+      <View style={styles.topRow}>
+        <SyncStatusLine status={sync.status} onPress={onPressStatus} />
+        {sync.records.length > 0 || isFiltering ? (
+          <TypeFilterMenu
+            value={filter}
+            onChange={(f) => {
+              triggerHaptic('selection');
+              setFilter(f);
+            }}
+          />
+        ) : null}
+      </View>
+      {tag ? (
+        <Pressable onPress={() => setTag(null)} accessibilityRole="button" style={styles.tagFilter}>
+          <Text style={[styles.tagFilterText, { color: colors.secondaryText }]}>只看 #{tag}</Text>
+          <Feather name="x" size={14} color={colors.mutedText} />
+        </Pressable>
       ) : null}
       {sync.e2eWarning ? (
-        <Pressable onPress={sync.dismissE2eWarning} style={[styles.notice, { backgroundColor: colors.panel, borderColor: colors.line }]}>
-          <Text style={[styles.noticeText, { color: colors.warning }]}>
+        <Pressable onPress={sync.dismissE2eWarning} style={[styles.card, { backgroundColor: colors.panel }]}>
+          <Text style={[styles.cardText, { color: colors.text }]}>
             有设备的同步数据没有加密或密钥不同，已跳过。请让所有设备使用同一把端到端密钥。
           </Text>
+          <Text style={[styles.cardHint, { color: colors.mutedText }]}>轻点关闭</Text>
         </Pressable>
       ) : null}
       {unconfigured ? (
-        <View style={[styles.setup, { backgroundColor: colors.panel, borderColor: colors.line }]}>
-          <Text style={[styles.setupTitle, { color: colors.text }]}>还没有开启 WebDAV 同步</Text>
-          <Text style={[styles.setupText, { color: colors.secondaryText }]}>
+        <View style={[styles.card, { backgroundColor: colors.panel }]}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>还没有开启 WebDAV 同步</Text>
+          <Text style={[styles.cardText, { color: colors.secondaryText }]}>
             在设置里填写 WebDAV 后，这里会显示电脑上复制过的内容。
           </Text>
           <Pressable
             onPress={() => navigation.navigate('Settings')}
-            style={({ pressed }) => [styles.setupBtn, { backgroundColor: colors.accent, opacity: pressed ? 0.8 : 1 }]}
+            style={({ pressed }) => [styles.cardButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
           >
-            <Text style={[styles.setupBtnText, { color: colors.onAccent }]}>去设置</Text>
+            <Text style={[styles.cardButtonText, { color: colors.onAccent }]}>去设置</Text>
           </Pressable>
         </View>
-      ) : null}
-      {sync.records.length > 0 || isFiltering ? (
-      <FilterBar
-        query={query}
-        onQueryChange={setQuery}
-        filter={filter}
-        onFilterChange={(f) => {
-          triggerHaptic('selection');
-          setFilter(f);
-        }}
-        tag={tag}
-        onClearTag={() => setTag(null)}
-      />
       ) : null}
     </View>
   );
@@ -272,16 +315,18 @@ export default function HomeScreen({ navigation }: any) {
     </View>
   );
 
+  // The list must be the screen's first child (no wrapping View) so the
+  // system large title collapses as it scrolls.
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-      <HomeHeader status={sync.status} onPressStatus={onPressStatus} onCompose={() => setComposeOpen(true)} />
+    <>
       <SectionList
+        style={{ backgroundColor: colors.background }}
         sections={sections}
         keyExtractor={(item) => item.id}
+        contentInsetAdjustmentBehavior="automatic"
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        showsVerticalScrollIndicator={false}
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         renderSectionHeader={({ section }) => (
@@ -300,17 +345,26 @@ export default function HomeScreen({ navigation }: any) {
           />
         )}
         ListFooterComponent={
-          <View style={{ paddingBottom: bottomSpace }}>
+          <View style={{ paddingBottom: listBottom }}>
             {hiddenCount > 0 ? (
               <Pressable onPress={() => setExtraPages((n) => n + 1)} hitSlop={8} style={styles.more}>
-                <Text style={[styles.moreText, { color: colors.accent }]}>显示更多</Text>
+                <Text style={[styles.moreText, { color: colors.secondaryText }]}>显示更多</Text>
               </Pressable>
             ) : null}
           </View>
         }
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.mutedText} />}
       />
-      <Toast message={toast.message} anim={toast.anim} bottom={tabBarOccupiedHeight(insets.bottom) + 16} />
+      {pending ? (
+        <PasteBar
+          text={pending}
+          bottom={floatBottom}
+          uploading={uploading}
+          onUpload={() => void uploadTexts([pending])}
+          onOpen={() => openUpload(pending)}
+        />
+      ) : null}
+      <Toast message={toast.message} anim={toast.anim} bottom={floatBottom + (pending ? PASTE_BAR_HEIGHT + 12 : 8)} />
       <RecordDetailSheet
         record={detail}
         onClose={() => setDetail(null)}
@@ -320,33 +374,34 @@ export default function HomeScreen({ navigation }: any) {
         }}
         onSaveImage={(record) => void saveImage(record)}
       />
-      <ComposeSheet
-        visible={composeOpen}
-        sending={uploading}
-        onClose={() => setComposeOpen(false)}
-        onSend={async (text) => {
-          const sent = await uploadTexts([text]);
-          if (sent) setComposeOpen(false);
-          return sent;
-        }}
-      />
-    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  sectionTitle: { fontSize: FontSize.meta, paddingHorizontal: 20, paddingTop: 4, paddingBottom: 6 },
-  sectionGap: { height: 12 },
-  notice: { marginHorizontal: 16, marginBottom: 12, borderRadius: Radius.card, borderWidth: 1, padding: 12 },
-  noticeText: { fontSize: FontSize.meta, lineHeight: 18 },
-  setup: { marginHorizontal: 16, marginBottom: 12, borderRadius: Radius.card, borderWidth: 1, padding: 16 },
-  setupTitle: { fontSize: FontSize.body, fontWeight: '600' },
-  setupText: { fontSize: FontSize.control, lineHeight: 19, marginTop: 4 },
-  setupBtn: { alignSelf: 'flex-start', marginTop: 12, height: 32, paddingHorizontal: 16, borderRadius: Radius.pill, justifyContent: 'center' },
-  setupBtnText: { fontSize: FontSize.control, fontWeight: '600' },
+  headerButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Space.page + 4,
+    paddingTop: 4,
+    paddingBottom: 12,
+    minHeight: 42,
+  },
+  tagFilter: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginLeft: Space.page + 4, marginBottom: 10 },
+  tagFilterText: { fontSize: FontSize.secondary },
+  sectionTitle: { fontSize: FontSize.secondary, paddingHorizontal: Space.page * 2, paddingBottom: 6 },
+  sectionGap: { height: 22 },
+  card: { marginHorizontal: Space.page, marginBottom: 16, borderRadius: Radius.list, padding: 16, gap: 4 },
+  cardTitle: { fontSize: FontSize.body, fontWeight: '600' },
+  cardText: { fontSize: 14, lineHeight: 20 },
+  cardHint: { fontSize: FontSize.min, marginTop: 4 },
+  cardButton: { alignSelf: 'flex-start', marginTop: 10, height: 34, paddingHorizontal: 16, borderRadius: Radius.pill, justifyContent: 'center' },
+  cardButtonText: { fontSize: 15, fontWeight: '600' },
+  pressed: { transform: [{ scale: 0.97 }] },
   empty: { paddingVertical: 32, alignItems: 'center' },
-  emptyText: { fontSize: FontSize.control },
+  emptyText: { fontSize: 14 },
   more: { alignSelf: 'center', paddingVertical: 8 },
-  moreText: { fontSize: FontSize.control, fontWeight: '500' },
+  moreText: { fontSize: 14, fontWeight: '500' },
 });

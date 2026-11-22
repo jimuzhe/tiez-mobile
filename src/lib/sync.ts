@@ -1725,9 +1725,13 @@ export async function syncClipboardTextToPc(content: string) {
   }
 }
 
-export async function pushClipboardBatchToPc(entries: LocalClipboardEntry[]) {
+export async function pushClipboardBatchToPc(
+  entries: LocalClipboardEntry[],
+  options: { strategy?: PushStrategy } = {}
+) {
   const settings = await loadMobileSyncSettings();
-  const isStrategyMqtt = settings.pushStrategy === 'mqtt';
+  // The upload sheet can pick the route for one upload; default is the setting.
+  const isStrategyMqtt = (options.strategy ?? settings.pushStrategy) === 'mqtt';
   
   // 1. 检查配置
   const mqttOk = isMqttConfigured(settings);

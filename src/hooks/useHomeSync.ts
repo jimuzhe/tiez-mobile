@@ -3,19 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import {
-  addClipboardSnapshotToHistory,
   fetchWebDavEntries,
   isWebDavConfigured,
   loadMobileSyncSettings,
   loadPushClipboardHistory,
-  pushClipboardBatchToPc,
   setE2eMismatchListener,
   type LocalClipboardEntry,
   type MobileSyncSettings,
   type SyncedEntry,
 } from '../lib/sync';
 import { mergeRecords, type HomeRecord } from '../lib/records';
-import type { SyncStatus } from '../components/home/HomeHeader';
+import type { SyncStatus } from '../components/home/SyncStatusLine';
+import { onUploaded, uploadTexts } from '../lib/upload';
 import { SAMPLE_RECORDS_ENABLED, sampleRecords } from '../dev/sampleRecords';
 
 /** Coming back to the tab re-pulls only when the last pull is older than this. */
@@ -94,14 +93,10 @@ export function useHomeSync() {
   }, []);
 
   /** Sends text to the computer and remembers it as uploaded from this phone. */
-  const upload = useCallback(async (contents: string[]) => {
-    const entries = contents.map((content, i) => ({ id: `upload-${Date.now()}-${i}`, content, createdAt: Date.now() }));
-    await pushClipboardBatchToPc(entries);
-    for (const content of contents) {
-      await addClipboardSnapshotToHistory(content);
-    }
-    await reloadLocal();
-  }, [reloadLocal]);
+  const upload = useCallback((contents: string[]) => uploadTexts(contents), []);
+
+  // Uploads from the sheet or elsewhere refresh the local part of the list.
+  useEffect(() => onUploaded(() => void reloadLocal()), [reloadLocal]);
 
   /** Runs when the tab gains focus. */
   const onFocus = useCallback(async () => {

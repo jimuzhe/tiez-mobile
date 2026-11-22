@@ -1,24 +1,27 @@
-// Palette aligned with the desktop macOS theme.
+// Colour roles shared with the desktop app (see docs: DESIGN-LANGUAGE).
 //
-// New screens should use the semantic names in the first block of each theme
-// (panel, secondaryText, mutedText, line, accent, ...). The second block keeps
-// the older names working for screens that have not been restyled yet; they
-// now resolve to the same palette, so `primary` is the accent colour.
+// Use the role names in the first block of each theme. Dim text by moving to
+// a lower role (text → secondaryText → mutedText), never with opacity; only a
+// disabled control uses opacity. The accent is for the primary action and the
+// current selection only.
+//
+// The second block keeps older names working for screens not restyled yet.
 const light = {
-  background: '#f6f6f6',
-  panel: '#ffffff',
-  text: '#1d1d1f',
-  secondaryText: '#636368',
-  mutedText: '#8e8e93',
-  line: 'rgba(0, 0, 0, 0.08)',
+  background: '#f6f6f6', // bg-window
+  panel: '#ffffff', // bg-panel
+  text: '#1d1d1f', // text-primary
+  secondaryText: '#636368', // text-secondary
+  mutedText: '#6f6f73', // text-muted
+  line: 'rgba(0, 0, 0, 0.08)', // line-soft
+  fill: 'rgba(0, 0, 0, 0.05)', // fill
   accent: '#007aff',
-  accentSoft: 'rgba(0, 122, 255, 0.12)',
   onAccent: '#ffffff',
-  chip: 'rgba(0, 0, 0, 0.05)',
   success: '#34c759',
   warning: '#ff9f0a',
   danger: '#ff3b30',
   overlay: 'rgba(0, 0, 0, 0.32)',
+  /** Tint over the blur on systems without Liquid Glass. */
+  floatingTint: 'rgba(255, 255, 255, 0.72)',
 
   card: '#ffffff',
   subText: '#636368',
@@ -35,29 +38,29 @@ const light = {
 
 const dark: typeof light = {
   background: '#1e1e1e',
-  panel: '#2a2a2c',
+  panel: '#282828',
   text: '#f2f2f7',
   secondaryText: '#aeaeb2',
   mutedText: '#8e8e93',
   line: 'rgba(255, 255, 255, 0.08)',
+  fill: 'rgba(255, 255, 255, 0.08)',
   accent: '#0a84ff',
-  accentSoft: 'rgba(10, 132, 255, 0.18)',
   onAccent: '#ffffff',
-  chip: 'rgba(255, 255, 255, 0.07)',
-  success: '#30d158',
+  success: '#34c759',
   warning: '#ff9f0a',
-  danger: '#ff453a',
+  danger: '#ff3b30',
   overlay: 'rgba(0, 0, 0, 0.5)',
+  floatingTint: 'rgba(40, 40, 40, 0.72)',
 
-  card: '#2a2a2c',
+  card: '#282828',
   subText: '#aeaeb2',
   border: 'rgba(255, 255, 255, 0.08)',
   primary: '#0a84ff',
   primaryText: '#ffffff',
   iconBackground: 'rgba(118, 118, 128, 0.24)',
   divider: 'rgba(255, 255, 255, 0.12)',
-  tabBarBackground: 'rgba(40, 40, 42, 0.86)',
-  tagPill: 'rgba(255, 255, 255, 0.07)',
+  tabBarBackground: 'rgba(40, 40, 40, 0.86)',
+  tagPill: 'rgba(255, 255, 255, 0.08)',
   tagPillActive: '#0a84ff',
   tagTextActive: '#ffffff',
 };

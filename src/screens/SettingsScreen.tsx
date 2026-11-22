@@ -40,6 +40,7 @@ import { applyConfigQrToSettings, parseTiezConfigQr } from '../lib/configQr';
 import { parseE2eKey } from '../lib/e2e';
 import { isKeyboardAutoRefreshEnabled, isKeyboardClipboardEnabled, keyboardClipboardAvailable, setKeyboardClipboardEnabled } from '../lib/keyboardClipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBottomTabBarHeight } from 'react-native-bottom-tabs';
 import * as WebBrowser from 'expo-web-browser';
 import { checkUpdate, RELEASE_CHANNEL } from '../lib/updateChecker';
 import packageJson from '../../package.json';
@@ -55,6 +56,8 @@ export default function SettingsScreen() {
   const { themeMode, setThemeMode, colors } = useTheme();
   const { hapticLevel, setHapticLevel, triggerHaptic } = useHaptics();
   const insets = useSafeAreaInsets();
+  // iOS lays content under the translucent system tab bar.
+  const tabBarHeight = useBottomTabBarHeight() ?? 0;
   const [syncSettings, setSyncSettings] = useState<MobileSyncSettings | null>(null);
   const [isSavingSyncSettings, setIsSavingSyncSettings] = useState(false);
   const [isWebDAVExpanded, setIsWebDAVExpanded] = useState(false);
@@ -503,7 +506,7 @@ export default function SettingsScreen() {
 
   return (
     <View style={dynamicStyles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: (Platform.OS === 'ios' ? tabBarHeight : 0) + 24 }]}>
         <View style={styles.header}>
           <Text style={dynamicStyles.hugeTitle}>设置</Text>
         </View>

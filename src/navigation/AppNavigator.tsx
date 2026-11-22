@@ -1,19 +1,80 @@
+import { Platform } from 'react-native';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createNativeBottomTabNavigator } from '@bottom-tabs/react-navigation';
 import { StatusBar } from 'expo-status-bar';
 
 import HomeScreen from '../screens/HomeScreen';
+import UploadSheet from '../screens/UploadSheet';
 import ScannerScreen from '../screens/ScannerScreen';
 import SettingsScreen from '../screens/SettingsScreen';
-import FloatingTabBar from './FloatingTabBar';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
 
-const Tab = createBottomTabNavigator();
+export type RootStackParamList = {
+  Tabs: undefined;
+  /** `text` prefills the box (from the "刚复制" bar); empty from ＋. */
+  Upload: { text?: string } | undefined;
+};
+
+const RootStack = createNativeStackNavigator<RootStackParamList>();
+const HomeStack = createNativeStackNavigator();
+const Tab = createNativeBottomTabNavigator();
+
+// iOS uses SF Symbols so the system styles them (Liquid Glass on iOS 26+,
+// the classic bar before). Android gets Material icons in a Material bar.
+const TAB_ICONS = {
+  Home: { sf: 'doc.on.clipboard.fill', android: require('../../assets/tabs/records.png') },
+  Scanner: { sf: 'arrow.left.arrow.right.circle.fill', android: require('../../assets/tabs/transfer.png') },
+  Settings: { sf: 'gearshape.fill', android: require('../../assets/tabs/settings.png') },
+} as const;
+
+function tabIcon(name: keyof typeof TAB_ICONS) {
+  const icon = TAB_ICONS[name];
+  return () => (Platform.OS === 'ios' ? { sfSymbol: icon.sf } : icon.android);
+}
+
+function HomeStackScreen() {
+  const { colors } = useTheme();
+  return (
+    <HomeStack.Navigator
+      screenOptions={{
+        headerLargeTitle: true,
+        headerLargeTitleShadowVisible: false,
+        headerShadowVisible: false,
+        headerTintColor: colors.text,
+        headerTitleStyle: { color: colors.text },
+        headerLargeTitleStyle: { color: colors.text },
+        headerStyle: { backgroundColor: colors.background },
+        headerLargeStyle: { backgroundColor: colors.background },
+        contentStyle: { backgroundColor: colors.background },
+      }}
+    >
+      <HomeStack.Screen name="Records" component={HomeScreen} options={{ title: '记录' }} />
+    </HomeStack.Navigator>
+  );
+}
+
+function Tabs() {
+  const { colors, isDark } = useTheme();
+  const { triggerHaptic } = useHaptics();
+  return (
+    <Tab.Navigator
+      tabBarActiveTintColor={colors.accent}
+      tabBarInactiveTintColor={Platform.OS === 'android' ? colors.secondaryText : colors.text}
+      tabBarStyle={Platform.OS === 'android' ? { backgroundColor: colors.panel } : undefined}
+      activeIndicatorColor={Platform.OS === 'android' ? (isDark ? 'rgba(10,132,255,0.24)' : 'rgba(0,122,255,0.14)') : undefined}
+      screenListeners={{ tabPress: () => triggerHaptic('light') }}
+    >
+      <Tab.Screen name="Home" component={HomeStackScreen} options={{ title: '记录', tabBarIcon: tabIcon('Home') }} />
+      <Tab.Screen name="Scanner" component={ScannerScreen} options={{ title: '互传', tabBarIcon: tabIcon('Scanner') }} />
+      <Tab.Screen name="Settings" component={SettingsScreen} options={{ title: '设置', tabBarIcon: tabIcon('Settings') }} />
+    </Tab.Navigator>
+  );
+}
 
 export default function AppNavigator() {
   const { colors, isDark } = useTheme();
-  const { triggerHaptic } = useHaptics();
 
   const navigationTheme = {
     ...(isDark ? DarkTheme : DefaultTheme),
@@ -22,7 +83,7 @@ export default function AppNavigator() {
       background: colors.background,
       card: colors.background,
       text: colors.text,
-      border: colors.border,
+      border: colors.line,
       primary: colors.accent,
     },
   };
@@ -30,22 +91,20 @@ export default function AppNavigator() {
   return (
     <NavigationContainer theme={navigationTheme}>
       <StatusBar style={isDark ? 'light' : 'dark'} translucent />
-      <Tab.Navigator
-        tabBar={(props) => <FloatingTabBar {...props} />}
-        screenOptions={{
-          headerShown: false,
-          sceneStyle: { backgroundColor: colors.background },
-        }}
-        screenListeners={{
-          tabPress: () => {
-            triggerHaptic('light');
-          },
-        }}
-      >
-        <Tab.Screen name="Home" component={HomeScreen} options={{ title: '记录' }} />
-        <Tab.Screen name="Scanner" component={ScannerScreen} options={{ title: '互传' }} />
-        <Tab.Screen name="Settings" component={SettingsScreen} options={{ title: '设置' }} />
-      </Tab.Navigator>
+      <RootStack.Navigator screenOptions={{ headerShown: false }}>
+        <RootStack.Screen name="Tabs" component={Tabs} />
+        <RootStack.Screen
+          name="Upload"
+          component={UploadSheet}
+          options={{
+            presentation: 'formSheet',
+            sheetAllowedDetents: 'fitToContents',
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 18,
+            contentStyle: { backgroundColor: colors.panel },
+          }}
+        />
+      </RootStack.Navigator>
     </NavigationContainer>
   );
 }
