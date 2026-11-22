@@ -23,6 +23,8 @@ const light = {
   /** Tint over the blur on systems without Liquid Glass. */
   // Strong enough that list text scrolling behind a floating bar can't be read through it.
   floatingTint: 'rgba(255, 255, 255, 0.86)',
+  /** Selected item of a segmented control (sits on `fill`). */
+  segmentSelected: '#ffffff',
 
   card: '#ffffff',
   subText: '#636368',
@@ -52,6 +54,7 @@ const dark: typeof light = {
   danger: '#ff3b30',
   overlay: 'rgba(0, 0, 0, 0.5)',
   floatingTint: 'rgba(54, 54, 56, 0.94)',
+  segmentSelected: '#48484a',
 
   card: '#282828',
   subText: '#aeaeb2',

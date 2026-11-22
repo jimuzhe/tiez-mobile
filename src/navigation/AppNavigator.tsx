@@ -7,7 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import HomeScreen from '../screens/HomeScreen';
 import UploadSheet from '../screens/UploadSheet';
 import ScannerScreen from '../screens/ScannerScreen';
-import SettingsScreen from '../screens/SettingsScreen';
+import SettingsStack from '../screens/settings/SettingsStack';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
 
@@ -70,7 +70,7 @@ function Tabs() {
     >
       <Tab.Screen name="Home" component={HomeStackScreen} options={{ title: '记录', tabBarIcon: tabIcon('Home') }} />
       <Tab.Screen name="Scanner" component={ScannerScreen} options={{ title: '互传', tabBarIcon: tabIcon('Scanner') }} />
-      <Tab.Screen name="Settings" component={SettingsScreen} options={{ title: '设置', tabBarIcon: tabIcon('Settings') }} />
+      <Tab.Screen name="Settings" component={SettingsStack} options={{ title: '设置', tabBarIcon: tabIcon('Settings') }} />
     </Tab.Navigator>
   );
 }
