@@ -168,7 +168,8 @@ export async function checkUpdate(manual = false): Promise<boolean> {
     );
     return true;
   } catch (error) {
-    console.error('Check update failed:', error);
+    // The automatic check on launch stays quiet; only a check the user
+    // started shows the error.
     if (manual) {
       Alert.alert(
         '检查失败',
@@ -191,7 +192,7 @@ export async function checkForUpdatesOnLaunch(): Promise<void> {
     if (succeeded) {
       await AsyncStorage.setItem(LAST_AUTO_CHECK_KEY, String(now));
     }
-  } catch (error) {
-    console.error('Automatic update check failed:', error);
+  } catch {
+    // Quiet on purpose: a failed background check is retried next launch.
   }
 }
