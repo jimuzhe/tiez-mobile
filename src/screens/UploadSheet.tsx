@@ -106,26 +106,10 @@ export default function UploadSheet({ navigation, route }: Props) {
           accessibilityLabel="要上传的文字"
         />
 
-        {/* TODO: images and files need a sync format for blobs from the phone;
-            the current push only sends text. Use 互传 for them for now. */}
-        <View style={styles.attachRow}>
-          {['图片', '文件'].map((label) => (
-            <View
-              key={label}
-              accessibilityState={{ disabled: true }}
-              style={[styles.attach, { backgroundColor: colors.fill, opacity: DISABLED_OPACITY }]}
-            >
-              <Feather name="plus" size={16} color={colors.text} />
-              <Text style={[styles.attachText, { color: colors.text }]}>{label}</Text>
-            </View>
-          ))}
-        </View>
-        <Text style={[styles.hint, { color: colors.mutedText }]}>图片和文件暂时请用「互传」发送。</Text>
-
+        {/* TODO: add 图片 / 文件 / 标签 / 备注 here once the phone's push can
+            carry them (it sends text only); hidden until then rather than
+            shown disabled. */}
         <View style={[styles.options, { backgroundColor: colors.background }]}>
-          {/* TODO: tags and notes are not part of what the phone sends yet. */}
-          {optionRow('标签', '暂不支持', { disabled: true, first: true })}
-          {optionRow('备注', '暂不支持', { disabled: true })}
           <MenuView
             shouldOpenOnLongPress={false}
             isAnchoredToRight
@@ -141,7 +125,7 @@ export default function UploadSheet({ navigation, route }: Props) {
               };
             })}
           >
-            {optionRow('发送方式', routeLabel, { chevron: true })}
+            {optionRow('发送方式', routeLabel, { chevron: true, first: true })}
           </MenuView>
         </View>
         {lanConnected ? (
@@ -185,17 +169,6 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlignVertical: 'top',
   },
-  attachRow: { flexDirection: 'row', gap: 8 },
-  attach: {
-    flex: 1,
-    height: 40,
-    borderRadius: Radius.list,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  attachText: { fontSize: 15 },
   hint: { fontSize: FontSize.secondary, marginTop: -4, marginLeft: 4 },
   options: { borderRadius: Radius.list, overflow: 'hidden' },
   option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 12 },
