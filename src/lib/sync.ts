@@ -58,6 +58,8 @@ export type SyncedEntry = {
   tags: string[];
   use_count?: number;
   pinned_order?: number;
+  /** Copied with formatting on the desktop (content_type is reported as text). */
+  is_rich_text?: boolean;
 };
 
 export type WebDavDisplayRecord = {
@@ -520,6 +522,7 @@ function toSyncedEntry(item: CloudSyncItem, index: number): SyncedEntry {
     tags: item.tags,
     use_count: item.use_count,
     pinned_order: item.pinned_order,
+    is_rich_text: isRichText,
   };
 }
 

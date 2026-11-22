@@ -1,0 +1,139 @@
+// View-model helpers for the records list on the home screen.
+import type { LocalClipboardEntry, SyncedEntry } from './sync';
+
+export type RecordKind = 'text' | 'image' | 'link' | 'code' | 'rich';
+export type RecordFilter = 'all' | RecordKind;
+
+export const RECORD_FILTERS: Array<{ key: RecordFilter; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'text', label: '文字' },
+  { key: 'image', label: '图片' },
+  { key: 'link', label: '链接' },
+  { key: 'code', label: '代码' },
+  { key: 'rich', label: '带格式' },
+];
+
+export type HomeRecord = SyncedEntry & {
+  kind: RecordKind;
+  /** Kept only on this phone (not read back from WebDAV). */
+  isLocal: boolean;
+};
+
+const LINK_PATTERN = /^(https?:\/\/|www\.)\S+$/i;
+
+export function isImagePreviewText(preview: string) {
+  const normalized = preview.trim().toLowerCase();
+  return normalized === '[image content]' || normalized === 'image content' || normalized === '图片';
+}
+
+export function isImageUri(content: string) {
+  const normalized = content.trim().toLowerCase();
+  return normalized.startsWith('data:image/')
+    || normalized.startsWith('file://')
+    || normalized.startsWith('content://')
+    || normalized.startsWith('http://')
+    || normalized.startsWith('https://');
+}
+
+export function imageFileExtensionFromUri(content: string) {
+  const normalized = content.trim().toLowerCase();
+  if (normalized.startsWith('data:image/png')) return 'png';
+  if (normalized.startsWith('data:image/webp')) return 'webp';
+  if (normalized.startsWith('data:image/gif')) return 'gif';
+  if (normalized.startsWith('data:image/bmp')) return 'bmp';
+  if (normalized.startsWith('data:image/jpeg') || normalized.startsWith('data:image/jpg')) return 'jpg';
+
+  const clean = normalized.split('?')[0]?.split('#')[0] ?? normalized;
+  const matched = clean.match(/\.([a-z0-9]{2,5})$/);
+  return matched?.[1] || 'jpg';
+}
+
+export function recordKindOf(entry: SyncedEntry): RecordKind {
+  if (entry.content_type === 'image' || isImagePreviewText(entry.preview)) return 'image';
+  if (entry.is_rich_text) return 'rich';
+  if (entry.content_type === 'code') return 'code';
+  if (entry.content_type === 'url' || LINK_PATTERN.test(entry.content.trim())) return 'link';
+  return 'text';
+}
+
+/** Content that can go straight back onto the clipboard as text. */
+export function isCopyableAsText(record: HomeRecord) {
+  return record.kind !== 'image';
+}
+
+export function displayText(record: HomeRecord) {
+  if (record.kind === 'image') return record.preview && !isImagePreviewText(record.preview) ? record.preview : '图片';
+  const text = record.preview?.trim() ? record.preview : record.content;
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** Names the desktop and this phone report as the record's origin. */
+export function sourceLabel(sourceApp: string | undefined) {
+  const value = (sourceApp ?? '').trim();
+  if (!value || value === 'mobile') return '本机';
+  return value;
+}
+
+export function toHomeRecord(entry: SyncedEntry): HomeRecord {
+  return { ...entry, kind: recordKindOf(entry), isLocal: false };
+}
+
+export function localEntryToHomeRecord(entry: LocalClipboardEntry): HomeRecord {
+  const content = entry.content;
+  const synced: SyncedEntry = {
+    id: `local:${entry.id}`,
+    content_type: 'text',
+    content,
+    source_app: 'mobile',
+    timestamp: entry.createdAt,
+    preview: content.slice(0, 160),
+    tags: [],
+  };
+  return { ...synced, kind: recordKindOf(synced), isLocal: true };
+}
+
+/**
+ * One list from WebDAV records plus what this phone uploaded itself. A local
+ * upload that already came back from WebDAV is shown once, as the WebDAV copy.
+ */
+export function mergeRecords(remote: SyncedEntry[], local: LocalClipboardEntry[]): HomeRecord[] {
+  const remoteRecords = remote.map(toHomeRecord);
+  const known = new Set(remoteRecords.filter((r) => r.kind !== 'image').map((r) => r.content.trim()));
+  const localRecords = local
+    .filter((entry) => entry.content.trim() && !known.has(entry.content.trim()))
+    .map(localEntryToHomeRecord);
+  return [...remoteRecords, ...localRecords].sort((a, b) => b.timestamp - a.timestamp);
+}
+
+export function matchesQuery(record: HomeRecord, query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  if (record.kind !== 'image' && record.content.toLowerCase().includes(q)) return true;
+  if (record.preview?.toLowerCase().includes(q)) return true;
+  if (sourceLabel(record.source_app).toLowerCase().includes(q)) return true;
+  return record.tags.some((tag) => tag.toLowerCase().includes(q));
+}
+
+export function filterRecords(
+  records: HomeRecord[],
+  { filter, query, tag }: { filter: RecordFilter; query: string; tag: string | null }
+) {
+  return records.filter((record) => {
+    if (filter !== 'all' && record.kind !== filter) return false;
+    if (tag && !record.tags.some((t) => t.trim() === tag)) return false;
+    return matchesQuery(record, query);
+  });
+}
+
+/** Pinned first, ordered like the desktop list (pin order, then newest). */
+export function splitPinned(records: HomeRecord[]) {
+  const pinned = records
+    .filter((r) => r.is_pinned)
+    .sort((a, b) => (b.pinned_order ?? 0) - (a.pinned_order ?? 0) || b.timestamp - a.timestamp);
+  const recent = records.filter((r) => !r.is_pinned);
+  return { pinned, recent };
+}
+
+export function uniqueTags(tags: string[]) {
+  return Array.from(new Set(tags.map((t) => t.trim()).filter(Boolean)));
+}
