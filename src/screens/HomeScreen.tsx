@@ -25,6 +25,7 @@ import { filterRecords, imageFileExtensionFromUri, isImageUri, splitPinned, type
 import SyncStatusLine from '../components/home/SyncStatusLine';
 import TypeFilterMenu from '../components/home/TypeFilterMenu';
 import PasteBar from '../components/home/PasteBar';
+import AddButton from '../components/home/AddButton';
 import RecordRow from '../components/home/RecordRow';
 import RecordDetailSheet from '../components/home/RecordDetailSheet';
 import { Toast, useToast } from '../components/Toast';
@@ -222,16 +223,17 @@ export default function HomeScreen({ navigation }: any) {
 
   // iOS content runs under the translucent tab bar; Android lays it out above.
   const floatBottom = (Platform.OS === 'ios' ? tabBarHeight : 0) + 8;
-  const PASTE_BAR_HEIGHT = 64;
+  const FLOAT_ROW_HEIGHT = 64; // the 刚复制 bar; the ＋ (56) sits in the same row
   // On iOS the list's automatic content inset already clears the tab bar,
-  // so only the floating bar needs extra room.
-  const listBottom = 8 + (pending ? PASTE_BAR_HEIGHT + 8 : 0) + 16;
+  // so only the floating row needs extra room.
+  const listBottom = 8 + FLOAT_ROW_HEIGHT + 24;
 
   const openUpload = useCallback((text?: string) => {
     navigation.navigate('Upload', text ? { text } : undefined);
   }, [navigation]);
 
-  // System large title, search bar in the navigation bar and a ＋ button.
+  // System large title and the search bar in the navigation bar. ＋ lives at
+  // the bottom-left (see the floating row below).
   useLayoutEffect(() => {
     navigation.setOptions({
       headerSearchBarOptions: {
@@ -247,20 +249,8 @@ export default function HomeScreen({ navigation }: any) {
         onCancelButtonPress: () => setQuery(''),
         onClose: () => setQuery(''),
       },
-      headerRight: () => (
-        <Pressable
-          onPress={() => openUpload()}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="上传"
-          android_ripple={{ color: colors.fill, borderless: true, radius: 20 }}
-          style={styles.headerButton}
-        >
-          <Feather name="plus" size={22} color={colors.text} />
-        </Pressable>
-      ),
     });
-  }, [colors, navigation, openUpload]);
+  }, [colors, navigation]);
 
   const header = (
     <View>
@@ -357,16 +347,22 @@ export default function HomeScreen({ navigation }: any) {
         }
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.mutedText} />}
       />
-      {pending ? (
-        <PasteBar
-          text={pending}
-          bottom={floatBottom}
-          uploading={uploading}
-          onUpload={() => void uploadTexts([pending])}
-          onOpen={() => openUpload(pending)}
-        />
-      ) : null}
-      <Toast message={toast.message} anim={toast.anim} bottom={floatBottom + (pending ? PASTE_BAR_HEIGHT + 12 : 8)} />
+      {/* ＋ and 刚复制 share one row above the tab bar so they never overlap.
+          The iOS 26 tab bar is centred by the system and can't be moved, and
+          a 56pt circle beside it would collide on narrow phones. */}
+      <View style={[styles.floatRow, { bottom: floatBottom }]} pointerEvents="box-none">
+        <AddButton onPress={() => openUpload()} />
+        {pending ? (
+          <PasteBar
+            text={pending}
+            style={styles.pasteBar}
+            uploading={uploading}
+            onUpload={() => void uploadTexts([pending])}
+            onOpen={() => openUpload(pending)}
+          />
+        ) : null}
+      </View>
+      <Toast message={toast.message} anim={toast.anim} bottom={floatBottom + FLOAT_ROW_HEIGHT + 12} />
       <RecordDetailSheet
         record={detail}
         onClose={() => setDetail(null)}
@@ -381,7 +377,16 @@ export default function HomeScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  headerButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  floatRow: {
+    position: 'absolute',
+    left: Space.page,
+    right: Space.page,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 64,
+  },
+  pasteBar: { flex: 1 },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
