@@ -14,8 +14,15 @@ const SF_ICONS: Record<RecordFilter, string> = {
   rich: 'textformat',
 };
 
+type Props = {
+  value: RecordFilter;
+  onChange: (f: RecordFilter) => void;
+  /** In the navigation bar: plain label; iOS 26+ puts it in a glass button. */
+  variant?: 'pill' | 'header';
+};
+
 /** 「全部 ▾」: the system menu (UIMenu on iOS, a Material popup on Android). */
-export default function TypeFilterMenu({ value, onChange }: { value: RecordFilter; onChange: (f: RecordFilter) => void }) {
+export default function TypeFilterMenu({ value, onChange, variant = 'pill' }: Props) {
   const { colors, isDark } = useTheme();
   const label = RECORD_FILTERS.find((f) => f.key === value)?.label ?? '全部';
 
@@ -36,7 +43,7 @@ export default function TypeFilterMenu({ value, onChange }: { value: RecordFilte
         accessible
         accessibilityRole="button"
         accessibilityLabel={`类型：${label}`}
-        style={[styles.button, { backgroundColor: colors.fill }]}
+        style={variant === 'header' ? styles.header : [styles.button, { backgroundColor: colors.fill }]}
       >
         <Text style={[styles.text, { color: colors.text }]}>{label}</Text>
         <Feather name="chevron-down" size={14} color={colors.mutedText} />
@@ -50,6 +57,13 @@ const styles = StyleSheet.create({
     height: 30,
     paddingHorizontal: 12,
     borderRadius: Radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  header: {
+    height: 36,
+    paddingHorizontal: Platform.OS === 'ios' ? 10 : 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,

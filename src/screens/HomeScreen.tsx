@@ -252,20 +252,32 @@ export default function HomeScreen({ navigation }: any) {
     });
   }, [colors, navigation]);
 
+  // 「全部 ▾」 lives in the navigation bar's right slot, so the row above the
+  // large title is used instead of adding a row under the search bar.
+  const showFilter = sync.records.length > 0 || isFiltering;
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: showFilter
+        ? () => (
+            <TypeFilterMenu
+              variant="header"
+              value={filter}
+              onChange={(f) => {
+                triggerHaptic('selection');
+                setFilter(f);
+              }}
+            />
+          )
+        : undefined,
+    });
+  }, [filter, navigation, showFilter, triggerHaptic]);
+
+  const statusLine = <SyncStatusLine status={sync.status} onPress={onPressStatus} />;
+
   const header = (
     <View>
-      <View style={styles.topRow}>
-        <SyncStatusLine status={sync.status} onPress={onPressStatus} />
-        {sync.records.length > 0 || isFiltering ? (
-          <TypeFilterMenu
-            value={filter}
-            onChange={(f) => {
-              triggerHaptic('selection');
-              setFilter(f);
-            }}
-          />
-        ) : null}
-      </View>
+      {/* With no sections to sit beside, the status gets its own short line. */}
+      {sections.length === 0 && !unconfigured ? <View style={styles.statusAlone}>{statusLine}</View> : null}
       {tag ? (
         <Pressable onPress={() => setTag(null)} accessibilityRole="button" style={styles.tagFilter}>
           <Text style={[styles.tagFilterText, { color: colors.secondaryText }]}>只看 #{tag}</Text>
@@ -322,7 +334,11 @@ export default function HomeScreen({ navigation }: any) {
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         renderSectionHeader={({ section }) => (
-          <Text style={[styles.sectionTitle, { color: colors.mutedText }]}>{section.title}</Text>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.mutedText }]}>{section.title}</Text>
+            {/* Sync status shares the first section's header line. */}
+            {section.key === sections[0]?.key ? statusLine : null}
+          </View>
         )}
         renderSectionFooter={() => <View style={styles.sectionGap} />}
         renderItem={({ item, index, section }) => (
@@ -387,18 +403,17 @@ const styles = StyleSheet.create({
     minHeight: 64,
   },
   pasteBar: { flex: 1 },
-  topRow: {
+  statusAlone: { paddingHorizontal: Space.page * 2, paddingTop: 4, paddingBottom: 8 },
+  sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Space.page + 4,
-    paddingTop: 4,
-    paddingBottom: 12,
-    minHeight: 42,
+    paddingHorizontal: Space.page * 2,
+    paddingBottom: 6,
   },
   tagFilter: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginLeft: Space.page + 4, marginBottom: 10 },
   tagFilterText: { fontSize: FontSize.secondary },
-  sectionTitle: { fontSize: FontSize.secondary, paddingHorizontal: Space.page * 2, paddingBottom: 6 },
+  sectionTitle: { fontSize: FontSize.secondary },
   sectionGap: { height: 22 },
   card: { marginHorizontal: Space.page, marginBottom: 16, borderRadius: Radius.list, padding: 16, gap: 4 },
   cardTitle: { fontSize: FontSize.body, fontWeight: '600' },
