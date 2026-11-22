@@ -21,7 +21,8 @@ const light = {
   danger: '#ff3b30',
   overlay: 'rgba(0, 0, 0, 0.32)',
   /** Tint over the blur on systems without Liquid Glass. */
-  floatingTint: 'rgba(255, 255, 255, 0.72)',
+  // Strong enough that list text scrolling behind a floating bar can't be read through it.
+  floatingTint: 'rgba(255, 255, 255, 0.86)',
 
   card: '#ffffff',
   subText: '#636368',
@@ -50,7 +51,7 @@ const dark: typeof light = {
   warning: '#ff9f0a',
   danger: '#ff3b30',
   overlay: 'rgba(0, 0, 0, 0.5)',
-  floatingTint: 'rgba(40, 40, 40, 0.72)',
+  floatingTint: 'rgba(54, 54, 56, 0.94)',
 
   card: '#282828',
   subText: '#aeaeb2',

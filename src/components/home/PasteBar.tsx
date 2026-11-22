@@ -54,8 +54,16 @@ export default function PasteBar({ text, bottom, uploading, onUpload, onOpen }: 
 
   if (HAS_LIQUID_GLASS) {
     return (
-      <View style={[styles.wrap, { bottom }]} pointerEvents="box-none">
-        <GlassView glassEffectStyle="regular" colorScheme={isDark ? 'dark' : 'light'} style={shape}>
+      <View style={[styles.wrap, styles.shadow, { bottom }]} pointerEvents="box-none">
+        {/* Tinted: plain glass let the list text behind it show through and
+            clash with the bar's own text. The tint makes it close to the list
+            colour, so a hairline edge and a soft shadow keep it floating. */}
+        <GlassView
+          glassEffectStyle="regular"
+          tintColor={colors.floatingTint}
+          colorScheme={isDark ? 'dark' : 'light'}
+          style={[shape, { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line }]}
+        >
           {content}
         </GlassView>
       </View>
