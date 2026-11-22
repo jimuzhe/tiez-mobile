@@ -46,13 +46,17 @@ import {
   loadStoredTransferConnection,
   parseTransferConnection,
   saveStoredTransferConnection,
+  transferDeviceLabel,
   type TransferConnection,
 } from '../lib/transferConnection';
+import ScanView from '../components/transfer/ScanView';
+import { TRANSFER_FIXTURE } from '../dev/transferFixture';
 import {
   decodeSocketMessage,
   downloadTransferFile,
   encodeSocketMessage,
   fetchTransferMessages,
+  probeTransferConnection,
   resolveTransferMedia,
   sendTransferText,
   uploadTransferChunk,
@@ -96,8 +100,10 @@ export default function ScannerScreen() {
   const { colors, isDark } = useTheme();
   const [permission, requestPermission] = useCameraPermissions();
   const [savedDeviceIp, setSavedDeviceIp] = useState<string | null>(null);
-  const [isScanning, setIsScanning] = useState(false);
   const [isConnecting, setIsConnecting] = useState(true);
+  // A saved computer that didn't answer (its session ended); offers 重试.
+  const [staleConnection, setStaleConnection] = useState<string | null>(null);
+  const [isRetrying, setIsRetrying] = useState(false);
   
   const [messages, setMessages] = useState<Message[]>([]);
   // Encrypted connections: decrypted cache files for pictures and videos,
@@ -351,32 +357,65 @@ export default function ScannerScreen() {
   const checkPreviousConnection = async () => {
     try {
       setIsConnecting(true);
+      if (TRANSFER_FIXTURE === 'stale') {
+        setStaleConnection('http://192.168.1.20:8090');
+        return;
+      }
       const savedValue = await loadStoredTransferConnection();
       if (savedValue) {
+        let saved: TransferConnection;
         try {
-          parseTransferConnection(savedValue);
-          setSavedDeviceIp(savedValue);
+          saved = parseTransferConnection(savedValue);
         } catch {
           await clearStoredTransferConnection();
+          return;
         }
+        // Go straight to the transfer view only if the computer still
+        // answers; otherwise offer a new scan instead of a long spinner.
+        if (await probeTransferConnection(saved)) setSavedDeviceIp(savedValue);
+        else setStaleConnection(savedValue);
       }
     } finally {
       setIsConnecting(false);
     }
   };
 
-  const handleBarcodeScanned = async ({ data }: any) => {
+  const retryStaleConnection = async () => {
+    if (!staleConnection) return;
+    setIsRetrying(true);
+    try {
+      const ok = await probeTransferConnection(parseTransferConnection(staleConnection)).catch(() => false);
+      if (ok) {
+        triggerHaptic('success');
+        setSavedDeviceIp(staleConnection);
+        setStaleConnection(null);
+      } else {
+        triggerHaptic('error');
+      }
+    } finally {
+      setIsRetrying(false);
+    }
+  };
+
+  const handleBarcodeScanned = async (data: string) => {
     try {
       const normalized = String(data ?? '').trim();
       parseTransferConnection(normalized);
       triggerHaptic('success');
-      setIsScanning(false);
+      setStaleConnection(null);
       setSavedDeviceIp(normalized);
       await saveStoredTransferConnection(normalized);
     } catch {
       triggerHaptic('error');
       Alert.alert('二维码无效', '请扫描电脑上「局域网互传」的二维码。');
     }
+  };
+
+  const confirmForget = () => {
+    Alert.alert('断开这台电脑？', '断开后需要重新扫码才能再次连接。', [
+      { text: '取消', style: 'cancel' },
+      { text: '断开', style: 'destructive', onPress: () => void clearConnection() },
+    ]);
   };
 
   const clearConnection = async () => {
@@ -901,15 +940,18 @@ export default function ScannerScreen() {
     );
   };
 
-  if (isConnecting) return <View style={styles.container}><ActivityIndicator size="large" color={colors.text} /></View>;
+  // Short: the reconnect check gives up after a few seconds.
+  if (isConnecting) return <View style={[styles.container, { justifyContent: 'center' }]}><ActivityIndicator color={colors.mutedText} /></View>;
 
-  if (savedDeviceIp && !isScanning) {
+  if (savedDeviceIp) {
     return (
       <View style={[styles.container, { paddingTop: insets.top || 20 }]}>
         <View style={styles.chatHeader}>
-          <TouchableOpacity onPress={clearConnection} style={styles.iconBtn}><Feather name="chevron-left" size={24} color={colors.text} /></TouchableOpacity>
-          <Text style={styles.headerTitle}>局域网互传</Text>
-          <View style={{ width: 40 }} />
+          <View style={styles.headerSide} />
+          <Text style={styles.headerTitle} numberOfLines={1}>{transferDeviceLabel(savedDeviceIp)}</Text>
+          <TouchableOpacity onPress={confirmForget} style={styles.headerSide} accessibilityRole="button" accessibilityLabel="断开这台电脑">
+            <Text style={styles.headerAction}>断开</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={{ flex: 1, paddingBottom: (isKeyboardVisible || isPlusMenuOpen) ? 0 : tabBarInset }}>
@@ -1189,59 +1231,14 @@ export default function ScannerScreen() {
     );
   }
 
-  if (isScanning) {
-    return (
-      <View style={styles.container}>
-        <CameraView 
-          style={StyleSheet.absoluteFillObject} 
-          onBarcodeScanned={handleBarcodeScanned} 
-          barcodeScannerSettings={{ barcodeTypes: ["qr"] }} 
-        />
-        
-        {/* 全透明层，仅保留框和文字 */}
-        <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center' }]}>
-          <View style={styles.scanBox}>
-            <View style={[styles.corner, styles.topLeft]} />
-            <View style={[styles.corner, styles.topRight]} />
-            <View style={[styles.corner, styles.bottomLeft]} />
-            <View style={[styles.corner, styles.bottomRight]} />
-          </View>
-          <Text style={styles.scanTip}>对准电脑端二维码</Text>
-          <TouchableOpacity style={styles.cancelBtn} onPress={() => setIsScanning(false)}>
-            <Text style={styles.cancelBtnText}>取消扫码</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    );
-  }
-
-  const startScanning = async () => {
-    if (!permission?.granted) {
-      const { granted } = await requestPermission();
-      if (!granted) {
-        Alert.alert('需要相机权限', '请在系统设置中允许 TieZ 访问您的相机以扫描二维码');
-        return;
-      }
-    }
-    setIsScanning(true);
-  };
-
   return (
-    <View style={styles.container}>
-      <Text style={styles.promptHugeTitle}>互传</Text>
-      <View style={styles.promptBox}>
-        <View style={styles.heroIconBox}>
-          <Feather name="monitor" size={34} color={colors.text} />
-        </View>
-        <Text style={styles.promptTitle}>连接电脑</Text>
-        <Text style={styles.promptText}>{'在电脑上打开 TieZ 的「局域网互传」\n扫描屏幕上的二维码'}</Text>
-        <Text style={styles.promptHint}>手机和电脑需连同一个 Wi-Fi</Text>
-        <TouchableOpacity style={styles.mainActionBtn} onPress={startScanning}>
-          <Feather name="maximize" size={20} color={colors.primaryText} style={{ marginRight: 8 }} />
-          <Text style={styles.mainActionText}>扫码连接</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
+    <ScanView
+      bottomInset={tabBarInset}
+      onScanned={(data) => void handleBarcodeScanned(data)}
+      staleDeviceLabel={staleConnection ? transferDeviceLabel(staleConnection) : null}
+      retrying={isRetrying}
+      onRetry={() => void retryStaleConnection()}
+    />
   );
 }
 
@@ -1315,7 +1312,6 @@ function ActionItem({ icon, label, color, onPress, onLongPress, styles }: any) {
 const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   // Centered in the space under the title, a little above the middle.
-  promptBox: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 40, paddingBottom: 100 },
   captureContainer: { flex: 1, backgroundColor: '#000' },
   capturePreviewMedia: {
     ...StyleSheet.absoluteFillObject,
@@ -1451,17 +1447,12 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     fontSize: 13,
     fontWeight: '700'
   },
-  heroIconBox: { width: 80, height: 80, borderRadius: 24, backgroundColor: colors.card, justifyContent: 'center', alignItems: 'center', marginBottom: 24 },
   // Title level with the other tabs (paddingTop 80, as on the settings page).
-  promptHugeTitle: { fontSize: 36, fontWeight: '700', color: colors.text, paddingTop: 80, paddingHorizontal: 20 },
-  promptTitle: { fontSize: 22, fontWeight: '700', color: colors.text, marginBottom: 10 },
-  promptText: { color: colors.text, fontSize: 15, lineHeight: 22, textAlign: 'center', marginBottom: 6 },
-  promptHint: { color: colors.subText, fontSize: 13, textAlign: 'center', marginBottom: 32 },
-  mainActionBtn: { backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', paddingVertical: 16, paddingHorizontal: 48, borderRadius: 16 },
-  mainActionText: { color: colors.primaryText, fontSize: 17, fontWeight: '600' },
   chatHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
   headerTitle: { color: colors.text, fontSize: 17, fontWeight: '600' },
   iconBtn: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
+  headerSide: { width: 56, height: 40, justifyContent: 'center', alignItems: 'flex-end' },
+  headerAction: { color: colors.text, fontSize: 16 },
   listContent: { padding: 16, paddingBottom: 32 },
   emptyListContent: { flexGrow: 1, justifyContent: 'center' },
   emptyHistoryBox: { alignItems: 'center', paddingHorizontal: 32 },
@@ -1608,13 +1599,4 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     alignItems: 'center'
   },
 
-  scanBox: { width: 260, height: 260, position: 'relative', marginBottom: 40 },
-  corner: { width: 40, height: 40, position: 'absolute', borderColor: '#FFF', borderWidth: 4 },
-  topLeft: { top: 0, left: 0, borderBottomWidth: 0, borderRightWidth: 0, borderTopLeftRadius: 24 },
-  topRight: { top: 0, right: 0, borderBottomWidth: 0, borderLeftWidth: 0, borderTopRightRadius: 24 },
-  bottomLeft: { bottom: 0, left: 0, borderTopWidth: 0, borderRightWidth: 0, borderBottomLeftRadius: 24 },
-  bottomRight: { bottom: 0, right: 0, borderTopWidth: 0, borderLeftWidth: 0, borderBottomRightRadius: 24 },
-  scanTip: { color: '#FFF', fontSize: 16, marginBottom: 60, fontWeight: '500', textAlign: 'center' },
-  cancelBtn: { padding: 12 },
-  cancelBtnText: { color: '#FFF', fontSize: 16, fontWeight: '600' }
 });

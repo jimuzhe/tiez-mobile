@@ -35,6 +35,16 @@ export function parseTransferConnection(rawValue: string): TransferConnection {
   };
 }
 
+/** Name for a saved computer; the desktop doesn't report its own name. */
+export function transferDeviceLabel(rawValue: string) {
+  try {
+    const host = new URL(parseTransferConnection(rawValue).baseUrl).hostname;
+    return `电脑 ${host}`;
+  } catch {
+    return '电脑';
+  }
+}
+
 export function buildTransferUrl(connection: TransferConnection, path: string): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   return `${connection.baseUrl}${normalizedPath}`;

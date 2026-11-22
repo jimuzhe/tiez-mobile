@@ -26,16 +26,35 @@ export function decodeSocketMessage(connection: TransferConnection, data: unknow
   return decodeJson(plain);
 }
 
-export async function fetchTransferMessages(connection: TransferConnection, lastId = 0) {
+export async function fetchTransferMessages(connection: TransferConnection, lastId = 0, signal?: AbortSignal) {
   const path = connection.lanKey ? '/s/poll' : '/poll';
   const res = await fetch(buildTransferUrl(connection, `${path}?last_id=${lastId}`), {
     headers: buildTransferHeaders(connection),
+    signal,
   });
   if (!res.ok) throw new Error(`History request failed with status ${res.status}`);
   if (!connection.lanKey) return res.json();
   const plain = openLan(connection.lanKey, 'poll', new Uint8Array(await res.arrayBuffer()));
   if (!plain) throw new Error('Unreadable history');
   return decodeJson(plain);
+}
+
+/**
+ * Whether a saved computer still accepts this phone. Desktop sessions end
+ * when TieZ restarts or the transfer service idles out, so this is checked
+ * before opening the transfer view, and gives up after `timeoutMs`.
+ */
+export async function probeTransferConnection(connection: TransferConnection, timeoutMs = 4000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    await fetchTransferMessages(connection, Number.MAX_SAFE_INTEGER, controller.signal);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function sendTransferText(
