@@ -223,7 +223,9 @@ export default function HomeScreen({ navigation }: any) {
   // iOS content runs under the translucent tab bar; Android lays it out above.
   const floatBottom = (Platform.OS === 'ios' ? tabBarHeight : 0) + 8;
   const PASTE_BAR_HEIGHT = 64;
-  const listBottom = floatBottom + (pending ? PASTE_BAR_HEIGHT + 8 : 0) + 16;
+  // On iOS the list's automatic content inset already clears the tab bar,
+  // so only the floating bar needs extra room.
+  const listBottom = 8 + (pending ? PASTE_BAR_HEIGHT + 8 : 0) + 16;
 
   const openUpload = useCallback((text?: string) => {
     navigation.navigate('Upload', text ? { text } : undefined);

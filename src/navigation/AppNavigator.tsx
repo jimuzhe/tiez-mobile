@@ -45,8 +45,10 @@ function HomeStackScreen() {
         headerTintColor: colors.text,
         headerTitleStyle: { color: colors.text },
         headerLargeTitleStyle: { color: colors.text },
-        headerStyle: { backgroundColor: colors.background },
-        headerLargeStyle: { backgroundColor: colors.background },
+        // No header background on iOS: since iOS 26 the large title is drawn
+        // in the scroll view, and an opaque bar hides it. The navigation
+        // theme's card colour already matches the page.
+        headerStyle: Platform.OS === 'ios' ? undefined : { backgroundColor: colors.background },
         contentStyle: { backgroundColor: colors.background },
       }}
     >
