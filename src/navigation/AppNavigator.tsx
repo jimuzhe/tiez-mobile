@@ -11,6 +11,7 @@ import SettingsStack from '../screens/settings/SettingsStack';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
 import { useDarkTabBar } from '../lib/tabBarChrome';
+import { setRecordSearch } from '../lib/recordSearch';
 import { HAS_LIQUID_GLASS } from '../components/FloatingSurface';
 
 export type RootStackParamList = {
@@ -36,8 +37,13 @@ function tabIcon(name: keyof typeof TAB_ICONS) {
   return () => (Platform.OS === 'ios' ? { sfSymbol: icon.sf } : icon.android);
 }
 
+// Before iOS 26 the search field is drawn on the page colour, where the
+// system fill is too faint; give it the stronger fill. iOS 26+ draws its own
+// glass field.
+const CLASSIC_IOS = Platform.OS === 'ios' && !HAS_LIQUID_GLASS;
+
 function HomeStackScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   return (
     <HomeStack.Navigator
       screenOptions={{
@@ -50,11 +56,37 @@ function HomeStackScreen() {
         // No header background on iOS: since iOS 26 the large title is drawn
         // in the scroll view, and an opaque bar hides it. The navigation
         // theme's card colour already matches the page.
-        headerStyle: Platform.OS === 'ios' ? undefined : { backgroundColor: colors.background },
+        // Before iOS 26 the title sits in the bar itself, so a solid page-
+        // coloured bar keeps records from showing through under it.
+        headerStyle: Platform.OS === 'ios' && !CLASSIC_IOS ? undefined : { backgroundColor: colors.background },
+        headerLargeStyle: CLASSIC_IOS ? { backgroundColor: colors.background } : undefined,
         contentStyle: { backgroundColor: colors.background },
       }}
     >
-      <HomeStack.Screen name="Records" component={HomeScreen} options={{ title: '记录' }} />
+      <HomeStack.Screen
+        name="Records"
+        component={HomeScreen}
+        options={{
+          title: '记录',
+          // Set with the screen, not later from inside it: older iOS sizes the
+          // list's top inset once, and a search bar added afterwards covered
+          // the first rows.
+          headerSearchBarOptions: {
+            placeholder: '搜索',
+            hideWhenScrolling: false,
+            autoCapitalize: 'none',
+            cancelButtonText: '取消',
+            textColor: colors.text,
+            tintColor: colors.text,
+            headerIconColor: colors.mutedText,
+            hintTextColor: colors.mutedText,
+            barTintColor: CLASSIC_IOS ? (isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)') : undefined,
+            onChangeText: (e) => setRecordSearch(e.nativeEvent.text),
+            onCancelButtonPress: () => setRecordSearch(''),
+            onClose: () => setRecordSearch(''),
+          },
+        }}
+      />
     </HomeStack.Navigator>
   );
 }

@@ -21,6 +21,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
 import { FontSize, Radius, Space } from '../theme/tokens';
 import { useHomeSync } from '../hooks/useHomeSync';
+import { useRecordSearch } from '../lib/recordSearch';
 import { filterRecords, imageFileExtensionFromUri, isImageUri, splitPinned, type HomeRecord, type RecordFilter } from '../lib/records';
 import SyncStatusLine from '../components/home/SyncStatusLine';
 import TypeFilterMenu from '../components/home/TypeFilterMenu';
@@ -45,7 +46,8 @@ export default function HomeScreen({ navigation }: any) {
   const [refreshing, setRefreshing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [detail, setDetail] = useState<HomeRecord | null>(null);
-  const [query, setQuery] = useState('');
+  // Typed into the system search bar (see the 记录 stack's options).
+  const query = useRecordSearch();
   const [filter, setFilter] = useState<RecordFilter>('all');
   const [tag, setTag] = useState<string | null>(null);
   const [extraPages, setExtraPages] = useState(0);
@@ -237,26 +239,6 @@ export default function HomeScreen({ navigation }: any) {
   const openUpload = useCallback((text?: string) => {
     navigation.navigate('Upload', text ? { text } : undefined);
   }, [navigation]);
-
-  // System large title and the search bar in the navigation bar. ＋ lives at
-  // the bottom-right (see the floating row below).
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      headerSearchBarOptions: {
-        placeholder: '搜索',
-        hideWhenScrolling: false,
-        autoCapitalize: 'none',
-        cancelButtonText: '取消',
-        textColor: colors.text,
-        tintColor: colors.text,
-        headerIconColor: colors.mutedText,
-        hintTextColor: colors.mutedText,
-        onChangeText: (e: { nativeEvent: { text: string } }) => setQuery(e.nativeEvent.text),
-        onCancelButtonPress: () => setQuery(''),
-        onClose: () => setQuery(''),
-      },
-    });
-  }, [colors, navigation]);
 
   // 「全部 ▾」 lives in the navigation bar's right slot, so the row above the
   // large title is used instead of adding a row under the search bar.
