@@ -26,6 +26,7 @@ module.exports = function withClipboardKeyboard(config) {
     const directory = path.join(mod.modRequest.platformProjectRoot, targetName);
     const sources = [
       ['clipboard-keyboard', 'KeyboardViewController.swift'],
+      ['clipboard-keyboard', 'KeyboardTheme.swift'],
       ['clipboard-keyboard', 'KeyboardWebDAVClient.swift'],
       ['clipboard-keyboard', 'KeyboardPasteboardPayload.swift'],
       ['../modules/tiez-keyboard/ios', 'KeyboardHistory.swift'],
