@@ -5,6 +5,16 @@ public final class TieZKeyboardModule: Module {
   public func definition() -> ModuleDefinition {
     Name("TieZKeyboard")
 
+    // Why keyboard history can't be stored, if it can't: "ok", "missingConfig"
+    // (the app's Info.plist has no group name) or "unavailable" (the build
+    // isn't signed with that App Group, so iOS gives no shared folder).
+    AsyncFunction("appGroupStatus") { () -> String in
+      guard let group = Bundle.main.object(forInfoDictionaryKey: "TieZKeyboardAppGroup") as? String else {
+        return "missingConfig"
+      }
+      return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) == nil ? "unavailable" : "ok"
+    }
+
     AsyncFunction("isHistoryEnabled") { () -> Bool in
       guard let file = try? KeyboardHistory.fileURL() else { return false }
       return FileManager.default.fileExists(atPath: file.path)

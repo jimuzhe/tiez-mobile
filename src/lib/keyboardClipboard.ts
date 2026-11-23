@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 
 type KeyboardModule = {
+  appGroupStatus?(): Promise<'ok' | 'missingConfig' | 'unavailable'>;
   isHistoryEnabled(): Promise<boolean>;
   writeHistory(items: string[]): Promise<void>;
   writeClipboardHistory?(items: string): Promise<void>;
@@ -45,6 +46,13 @@ function enqueue(write: () => Promise<void>) {
   const pending = writes.then(write);
   writes = pending.catch(() => {});
   return pending;
+}
+
+export const KEYBOARD_APP_GROUP = 'group.com.jimuzhe.tiez.keyboard';
+
+/** Whether the app and keyboard can share files (their App Group). */
+export async function keyboardAppGroupStatus() {
+  return await keyboard?.appGroupStatus?.().catch(() => 'ok' as const) ?? 'ok';
 }
 
 export async function isKeyboardClipboardEnabled() {

@@ -22,6 +22,8 @@ import { parseE2eKey } from '../../lib/e2e';
 import {
   isKeyboardAutoRefreshEnabled,
   isKeyboardClipboardEnabled,
+  KEYBOARD_APP_GROUP,
+  keyboardAppGroupStatus,
   keyboardClipboardAvailable,
   setKeyboardClipboardEnabled,
 } from '../../lib/keyboardClipboard';
@@ -146,8 +148,19 @@ function useSettingsState() {
       await setKeyboardClipboardEnabled(enabled);
       setKeyboardHistoryEnabled(enabled);
       if (!enabled) setKeyboardAutoRefreshState(false);
-    } catch {
-      Alert.alert('键盘历史设置失败', '请重新打开 TieZ 后再试一次。');
+    } catch (error) {
+      const groupStatus = await keyboardAppGroupStatus();
+      if (groupStatus !== 'ok') {
+        // The usual cause on sideloaded builds: signing dropped or renamed
+        // the App Group, so the app and keyboard have no shared folder.
+        Alert.alert(
+          '无法开启键盘历史',
+          `这个安装包的签名里没有 App Group「${KEYBOARD_APP_GROUP}」，TieZ 和键盘无法共享记录。` +
+            '请用包含这个 App Group 的签名重新安装（TieZ 和 TieZ 剪贴板键盘都需要）。',
+        );
+      } else {
+        Alert.alert('键盘历史设置失败', error instanceof Error && error.message ? error.message : '请重新打开 TieZ 后再试一次。');
+      }
     } finally {
       setIsTogglingKeyboard(false);
     }
