@@ -28,6 +28,9 @@ import PasteBar from '../components/home/PasteBar';
 import AddButton, { ADD_BUTTON_SIZE, FLOATING_GAP } from '../components/home/AddButton';
 import RecordRow from '../components/home/RecordRow';
 import RecordDetailSheet from '../components/home/RecordDetailSheet';
+
+/** Records rendered per page; more load as the list is scrolled. */
+const PAGE_SIZE = 30;
 import { Toast, useToast } from '../components/Toast';
 
 type Section = { key: 'pinned' | 'recent'; title: string; data: HomeRecord[] };
@@ -203,7 +206,9 @@ export default function HomeScreen({ navigation }: any) {
     return () => sub.remove();
   }, []);
 
-  const pageSize = sync.settings && sync.settings.recentLimit > 0 ? sync.settings.recentLimit : 10;
+  // Records render a page at a time and the next page loads as the list
+  // nears its end, so there is no 显示更多 button to tap.
+  const pageSize = PAGE_SIZE;
   const isFiltering = Boolean(query.trim() || tag || filter !== 'all');
 
   useEffect(() => setExtraPages(0), [query, tag, filter]);
@@ -353,15 +358,11 @@ export default function HomeScreen({ navigation }: any) {
             onTagPress={onTagPress}
           />
         )}
-        ListFooterComponent={
-          <View style={{ paddingBottom: listBottom }}>
-            {hiddenCount > 0 ? (
-              <Pressable onPress={() => setExtraPages((n) => n + 1)} hitSlop={8} style={styles.more}>
-                <Text style={[styles.moreText, { color: colors.secondaryText }]}>显示更多</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        }
+        onEndReachedThreshold={0.5}
+        onEndReached={() => {
+          if (hiddenCount > 0) setExtraPages((n) => n + 1);
+        }}
+        ListFooterComponent={<View style={{ paddingBottom: listBottom }} />}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.mutedText} />}
       />
       {/* ＋ and 刚复制 share one row above the tab bar so they never overlap.
@@ -425,6 +426,4 @@ const styles = StyleSheet.create({
   pressed: { transform: [{ scale: 0.97 }] },
   empty: { paddingVertical: 32, alignItems: 'center' },
   emptyText: { fontSize: 14 },
-  more: { alignSelf: 'center', paddingVertical: 8 },
-  moreText: { fontSize: 14, fontWeight: '500' },
 });

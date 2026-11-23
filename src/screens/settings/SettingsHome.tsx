@@ -18,7 +18,6 @@ const THEME_OPTIONS = [
   { id: 'Dark', title: '深色' },
 ] as const;
 
-const LIMIT_PRESETS = [5, 10, 20, 30, 50, 100];
 
 export default function SettingsHome({ navigation }: Props) {
   const { themeMode, setThemeMode, colors, isDark } = useTheme();
@@ -26,8 +25,6 @@ export default function SettingsHome({ navigation }: Props) {
   const s = useSettings();
   useRefreshCacheSizeOnFocus();
   const sync = s.syncSettings;
-  const limit = sync?.recentLimit ?? 10;
-  const limits = LIMIT_PRESETS.includes(limit) ? LIMIT_PRESETS : [...LIMIT_PRESETS, limit].sort((a, b) => a - b);
   const menuTheme = isDark ? 'dark' : 'light';
 
   return (
@@ -99,19 +96,6 @@ export default function SettingsHome({ navigation }: Props) {
           chevron
           onPress={() => navigation.navigate('HapticSettings')}
         />
-        <MenuView
-          shouldOpenOnLongPress={false}
-          isAnchoredToRight
-          themeVariant={menuTheme}
-          title="记录页「最近」显示的条数"
-          onPressAction={({ nativeEvent }) => {
-            triggerHaptic('selection');
-            if (sync) void s.persist({ ...sync, recentLimit: Number(nativeEvent.event) });
-          }}
-          actions={limits.map((n) => ({ id: String(n), title: `${n} 条`, state: n === limit ? 'on' : 'off' }))}
-        >
-          <Row icon="list" label="首页显示条数" value={String(limit)} chevron />
-        </MenuView>
       </Group>
 
       <Group title="数据与安全">
