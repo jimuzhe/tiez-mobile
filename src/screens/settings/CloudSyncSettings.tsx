@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import QrScanner from '../../components/QrScanner';
 import { useTheme } from '../../theme/ThemeContext';
 import { useHaptics } from '../../context/HapticContext';
 import { Radius } from '../../theme/tokens';
@@ -13,40 +12,21 @@ import { Field, FormBlock, Group, Note, PrimaryButton, SecondaryButton, Settings
 export default function CloudSyncSettings() {
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
-  const insets = useSafeAreaInsets();
   const s = useSettings();
   const sync = s.syncSettings;
   const [scanKind, setScanKind] = useState<ConfigScanKind | null>(null);
-  const [handlingScan, setHandlingScan] = useState(false);
-  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
-  const openScanner = async (kind: ConfigScanKind) => {
+  const openScanner = (kind: ConfigScanKind) => {
     triggerHaptic();
-    const permission = cameraPermission?.granted ? cameraPermission : await requestCameraPermission();
-    if (!permission?.granted) {
-      Alert.alert('需要相机权限', '请允许相机权限后再扫码导入配置。');
-      return;
-    }
-    setHandlingScan(false);
     setScanKind(kind);
   };
 
-  const closeScanner = () => {
+  // Errors are shown by the scanner itself; on success it closes and the
+  // import summary appears.
+  const onScan = async (data: string) => {
+    if (!scanKind) return;
+    await s.applyConfigQr(scanKind, data);
     setScanKind(null);
-    setHandlingScan(false);
-  };
-
-  const onScanned = async ({ data }: { data: string }) => {
-    if (!scanKind || handlingScan) return;
-    setHandlingScan(true);
-    try {
-      await s.applyConfigQr(scanKind, data);
-      closeScanner();
-    } catch (error) {
-      triggerHaptic('error');
-      setHandlingScan(false);
-      Alert.alert('二维码无效', error instanceof Error ? error.message : '请扫描电脑端对应设置里的配置二维码。');
-    }
   };
 
   const set = (field: Parameters<typeof s.updateField>[0]) => (text: string) => void s.updateField(field, text);
@@ -55,7 +35,7 @@ export default function CloudSyncSettings() {
     <SettingsPage>
       <Group title="WebDAV" footer="用来同步记录：电脑和手机都连同一个 WebDAV，记录页会显示电脑上复制过的内容。">
         <FormBlock>
-          <SecondaryButton icon="camera" label="扫码导入电脑 WebDAV 配置" onPress={() => void openScanner('webdav')} />
+          <SecondaryButton icon="camera" label="扫码导入电脑 WebDAV 配置" onPress={() => openScanner('webdav')} />
           <Field label="服务器地址" value={sync?.webdavUrl ?? ''} onChangeText={set('webdavUrl')} placeholder="https://dav.example.com" />
           <Field label="用户名" value={sync?.webdavUsername ?? ''} onChangeText={set('webdavUsername')} placeholder="your-username" />
           <Field label="密码" value={sync?.webdavPassword ?? ''} onChangeText={set('webdavPassword')} placeholder="WebDAV Password" secureTextEntry />
@@ -69,7 +49,7 @@ export default function CloudSyncSettings() {
 
       <Group title="MQTT" footer="可选：推送到电脑时更快。在「推送方式」里选择 MQTT 后使用。">
         <FormBlock>
-          <SecondaryButton icon="camera" label="扫码导入电脑 MQTT 配置" onPress={() => void openScanner('mqtt')} />
+          <SecondaryButton icon="camera" label="扫码导入电脑 MQTT 配置" onPress={() => openScanner('mqtt')} />
           <Field label="服务器地址 (Host)" value={sync?.mqttServer ?? ''} onChangeText={set('mqttServer')} placeholder="broker.emqx.io" />
           <View style={styles.rowFields}>
             <View style={styles.flex1}>
@@ -128,34 +108,20 @@ export default function CloudSyncSettings() {
         </FormBlock>
       </Group>
 
-      <Modal visible={scanKind !== null} animationType="slide" onRequestClose={closeScanner}>
-        <View style={[styles.scanRoot, { paddingTop: insets.top }]}>
-          <View style={styles.scanHeader}>
-            <Pressable onPress={closeScanner} style={styles.scanClose} hitSlop={12} accessibilityLabel="关闭">
-              <Feather name="x" size={22} color="#fff" />
-            </Pressable>
-            <Text style={styles.scanTitle}>{scanKind === 'mqtt' ? '扫描 MQTT 配置' : '扫描 WebDAV 配置'}</Text>
-            <View style={styles.scanClose} />
-          </View>
-          <Text style={styles.scanHint}>对准电脑端设置页中的配置二维码</Text>
-          <View style={styles.scanCamera}>
-            {scanKind ? (
-              <CameraView
-                style={StyleSheet.absoluteFill}
-                facing="back"
-                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                onBarcodeScanned={handlingScan ? undefined : onScanned}
-              />
-            ) : null}
-            <View style={styles.scanFrame} />
-          </View>
-          {handlingScan ? (
-            <View style={styles.scanLoading}>
-              <ActivityIndicator color="#fff" />
-              <Text style={styles.scanLoadingText}>正在导入…</Text>
-            </View>
-          ) : null}
-        </View>
+      <Modal
+        visible={scanKind !== null}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setScanKind(null)}
+      >
+        <QrScanner
+          title={scanKind === 'mqtt' ? '扫码导入 MQTT 配置' : '扫码导入 WebDAV 配置'}
+          hint={`在电脑上打开 TieZ 设置里的 ${scanKind === 'mqtt' ? 'MQTT' : 'WebDAV'} 配置二维码\n对准屏幕扫描`}
+          bullets={['导入后会自动保存，可在这里再修改']}
+          active={scanKind !== null}
+          onScan={onScan}
+          onClose={() => setScanKind(null)}
+        />
       </Modal>
     </SettingsPage>
   );
@@ -169,13 +135,4 @@ const styles = StyleSheet.create({
   labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   segment: { flexDirection: 'row', borderRadius: Radius.list, padding: 2, height: 44 },
   segmentItem: { flex: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  scanRoot: { flex: 1, backgroundColor: '#000' },
-  scanHeader: { height: 52, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  scanClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  scanTitle: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  scanHint: { color: 'rgba(255,255,255,0.72)', fontSize: 13, textAlign: 'center', marginBottom: 16 },
-  scanCamera: { marginHorizontal: 24, aspectRatio: 1, borderRadius: 18, overflow: 'hidden', backgroundColor: '#111' },
-  scanFrame: { ...StyleSheet.absoluteFillObject, borderWidth: 2, borderColor: 'rgba(255,255,255,0.35)', borderRadius: 18 },
-  scanLoading: { marginTop: 24, alignItems: 'center', gap: 10 },
-  scanLoadingText: { color: '#fff', fontSize: 13 },
 });

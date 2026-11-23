@@ -110,7 +110,6 @@ function useSettingsState() {
     }
     const { next, warnings } = applyConfigQrToSettings(syncSettings, parsed);
     await persist(next);
-    triggerHaptic('success');
     const warningText = warnings.length > 0 ? `\n\n注意：${warnings.join(' ')}` : '';
     Alert.alert('导入成功', `${kind === 'mqtt' ? 'MQTT' : 'WebDAV'} 配置已填入并保存。${warningText}`);
   }, [persist, syncSettings, triggerHaptic]);

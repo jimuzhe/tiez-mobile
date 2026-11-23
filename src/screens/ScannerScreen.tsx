@@ -397,18 +397,17 @@ export default function ScannerScreen() {
     }
   };
 
+  // Feedback (status text and haptic) comes from the shared scanner.
   const handleBarcodeScanned = async (data: string) => {
+    const normalized = String(data ?? '').trim();
     try {
-      const normalized = String(data ?? '').trim();
       parseTransferConnection(normalized);
-      triggerHaptic('success');
-      setStaleConnection(null);
-      setSavedDeviceIp(normalized);
-      await saveStoredTransferConnection(normalized);
     } catch {
-      triggerHaptic('error');
-      Alert.alert('二维码无效', '请扫描电脑上「局域网互传」的二维码。');
+      throw new Error('这不是互传二维码，请扫电脑上「局域网互传」的码');
     }
+    setStaleConnection(null);
+    setSavedDeviceIp(normalized);
+    await saveStoredTransferConnection(normalized);
   };
 
   const confirmForget = () => {
@@ -1234,7 +1233,7 @@ export default function ScannerScreen() {
   return (
     <ScanView
       bottomInset={tabBarInset}
-      onScanned={(data) => void handleBarcodeScanned(data)}
+      onScanned={handleBarcodeScanned}
       staleDeviceLabel={staleConnection ? transferDeviceLabel(staleConnection) : null}
       retrying={isRetrying}
       onRetry={() => void retryStaleConnection()}
