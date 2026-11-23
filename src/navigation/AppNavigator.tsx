@@ -10,6 +10,8 @@ import ScannerScreen from '../screens/ScannerScreen';
 import SettingsStack from '../screens/settings/SettingsStack';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
+import { useDarkTabBar } from '../lib/tabBarChrome';
+import { HAS_LIQUID_GLASS } from '../components/FloatingSurface';
 
 export type RootStackParamList = {
   Tabs: undefined;
@@ -59,12 +61,16 @@ function HomeStackScreen() {
 
 function Tabs() {
   const { colors, isDark } = useTheme();
+  const darkChrome = useDarkTabBar() && !HAS_LIQUID_GLASS;
   const { triggerHaptic } = useHaptics();
   return (
     <Tab.Navigator
-      tabBarActiveTintColor={colors.accent}
-      tabBarInactiveTintColor={Platform.OS === 'android' ? colors.secondaryText : colors.text}
-      tabBarStyle={Platform.OS === 'android' ? { backgroundColor: colors.panel } : undefined}
+      tabBarActiveTintColor={darkChrome ? '#0a84ff' : colors.accent}
+      tabBarInactiveTintColor={darkChrome ? '#aeaeb2' : Platform.OS === 'android' ? colors.secondaryText : colors.text}
+      // Over the camera the classic iOS bar (and Android's) would be a light
+      // band; make it one solid dark surface with the camera instead.
+      translucent={darkChrome ? false : undefined}
+      tabBarStyle={darkChrome ? { backgroundColor: '#000000' } : Platform.OS === 'android' ? { backgroundColor: colors.panel } : undefined}
       activeIndicatorColor={Platform.OS === 'android' ? (isDark ? 'rgba(10,132,255,0.24)' : 'rgba(0,122,255,0.14)') : undefined}
       screenListeners={{ tabPress: () => triggerHaptic('light') }}
     >

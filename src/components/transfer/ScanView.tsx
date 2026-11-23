@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { FontSize, Radius } from '../../theme/tokens';
 import FloatingSurface from '../FloatingSurface';
+import { setDarkTabBar } from '../../lib/tabBarChrome';
 
 type Props = {
   /** Space the tab bar takes at the bottom (iOS draws content under it). */
@@ -35,6 +36,13 @@ export default function ScanView({ bottomInset, onScanned, staleDeviceLabel, ret
     askedRef.current = true;
     void requestPermission();
   }, [focused, permission, requestPermission]);
+
+  // The camera is black: ask for a matching dark tab bar while it shows.
+  const cameraShowing = focused && !!permission?.granted;
+  useEffect(() => {
+    setDarkTabBar(cameraShowing);
+    return () => setDarkTabBar(false);
+  }, [cameraShowing]);
 
   // Allow another scan after leaving the tab and coming back.
   useEffect(() => {
