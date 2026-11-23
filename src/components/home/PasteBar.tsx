@@ -1,4 +1,7 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useReduceMotion } from '../../lib/motion';
+import { Motion } from '../../theme/tokens';
 import { useTheme } from '../../theme/ThemeContext';
 import { FontSize, Radius } from '../../theme/tokens';
 import FloatingSurface from '../FloatingSurface';
@@ -15,6 +18,15 @@ type Props = {
 /** "刚复制" bar that floats above the tab bar while the clipboard has new text. */
 export default function PasteBar({ text, style, uploading, onUpload, onOpen }: Props) {
   const { colors } = useTheme();
+  const reduceMotion = useReduceMotion();
+  const progress = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(progress, { toValue: 1, duration: reduceMotion ? 0 : Motion.open, useNativeDriver: true }).start();
+  }, [progress, reduceMotion]);
+  const appear = {
+    opacity: progress,
+    transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [reduceMotion ? 0 : 12, 0] }) }],
+  };
 
   const content = (
     <View style={styles.content}>
@@ -45,10 +57,13 @@ export default function PasteBar({ text, style, uploading, onUpload, onOpen }: P
     </View>
   );
 
+  // Fades and rises in (180ms) instead of popping onto the screen.
   return (
-    <FloatingSurface radius={FLOATING_RADIUS} style={[{ height: ADD_BUTTON_SIZE }, style]}>
+    <Animated.View style={[style, appear]}>
+    <FloatingSurface radius={FLOATING_RADIUS} style={{ height: ADD_BUTTON_SIZE }}>
       {content}
     </FloatingSurface>
+    </Animated.View>
   );
 }
 

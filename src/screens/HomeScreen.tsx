@@ -15,24 +15,22 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Feather } from '@expo/vector-icons';
 import { useBottomTabBarHeight } from 'react-native-bottom-tabs';
 import * as Clipboard from 'expo-clipboard';
-import * as MediaLibrary from 'expo-media-library';
-import * as LegacyFileSystem from 'expo-file-system/legacy';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
 import { FontSize, Radius, Space } from '../theme/tokens';
 import { useHomeSync } from '../hooks/useHomeSync';
 import { useRecordSearch } from '../lib/recordSearch';
-import { filterRecords, imageFileExtensionFromUri, isImageUri, splitPinned, type HomeRecord, type RecordFilter } from '../lib/records';
+import { filterRecords, splitPinned, type HomeRecord, type RecordFilter } from '../lib/records';
 import SyncStatusLine from '../components/home/SyncStatusLine';
 import TypeFilterMenu from '../components/home/TypeFilterMenu';
 import PasteBar from '../components/home/PasteBar';
 import AddButton, { ADD_BUTTON_SIZE, FLOATING_GAP } from '../components/home/AddButton';
 import RecordRow from '../components/home/RecordRow';
-import RecordDetailSheet from '../components/home/RecordDetailSheet';
+import { copyRecordContent } from '../lib/recordActions';
 
 /** Records rendered per page; more load as the list is scrolled. */
 const PAGE_SIZE = 30;
-import { Toast, useToast } from '../components/Toast';
+import { onToast, Toast, useToast } from '../components/Toast';
 
 type Section = { key: 'pinned' | 'recent'; title: string; data: HomeRecord[] };
 
@@ -45,7 +43,6 @@ export default function HomeScreen({ navigation }: any) {
 
   const [refreshing, setRefreshing] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [detail, setDetail] = useState<HomeRecord | null>(null);
   // Typed into the system search bar (see the 记录 stack's options).
   const query = useRecordSearch();
   const [filter, setFilter] = useState<RecordFilter>('all');
@@ -92,61 +89,32 @@ export default function HomeScreen({ navigation }: any) {
     }
   }, [sync.upload, toast.show, triggerHaptic]);
 
+  const openDetail = useCallback((record: HomeRecord) => {
+    navigation.navigate('RecordDetail', { record });
+  }, [navigation]);
+
   const copyRecord = useCallback(async (record: HomeRecord) => {
     try {
-      if (record.kind === 'image') {
-        const matched = record.content.match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);
-        if (!matched) {
-          setDetail(record);
-          return;
-        }
-        await Clipboard.setImageAsync(matched[1]);
-      } else {
-        await Clipboard.setStringAsync(record.content);
-        sync.setClipboardText(record.content.trim());
+      // An image that hasn't fully synced can't be copied; show its details.
+      if (!(await copyRecordContent(record))) {
+        openDetail(record);
+        return;
       }
+      if (record.kind !== 'image') sync.setClipboardText(record.content.trim());
       triggerHaptic('success');
       toast.show('已复制');
     } catch (error) {
       Alert.alert('复制失败', error instanceof Error ? error.message : '复制失败');
     }
-  }, [sync.setClipboardText, toast.show, triggerHaptic]);
+  }, [openDetail, sync.setClipboardText, toast.show, triggerHaptic]);
 
-  const saveImage = useCallback(async (record: HomeRecord) => {
-    const imageUri = record.content;
-    if (!isImageUri(imageUri)) {
-      Alert.alert('暂不可保存', '这张图片还没有同步完整，暂时无法保存到相册。');
-      return;
-    }
-    try {
-      const { status } = await MediaLibrary.requestPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('权限不足', '需要相册权限才能保存图片。');
-        return;
-      }
-      let assetUri = imageUri;
-      const dir = LegacyFileSystem.cacheDirectory ?? LegacyFileSystem.documentDirectory ?? '';
-      const fileUri = `${dir}tiez-sync-image-${Date.now()}.${imageFileExtensionFromUri(imageUri)}`;
-      if (imageUri.startsWith('data:image/')) {
-        const matched = imageUri.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-        if (!matched) throw new Error('图片数据格式不正确');
-        await LegacyFileSystem.writeAsStringAsync(fileUri, matched[2], { encoding: LegacyFileSystem.EncodingType.Base64 });
-        assetUri = fileUri;
-      } else if (imageUri.startsWith('http://') || imageUri.startsWith('https://')) {
-        assetUri = (await LegacyFileSystem.downloadAsync(imageUri, fileUri)).uri;
-      }
-      await MediaLibrary.saveToLibraryAsync(assetUri);
-      triggerHaptic('success');
-      toast.show('已保存到相册');
-    } catch (error) {
-      Alert.alert('保存失败', error instanceof Error ? error.message : '保存图片失败');
-    }
-  }, [toast.show, triggerHaptic]);
+  // Toasts from sheets (e.g. 复制 in the detail sheet) show here.
+  useEffect(() => onToast(toast.show), [toast.show]);
 
   const onLongPress = useCallback((record: HomeRecord) => {
     triggerHaptic('selection');
-    setDetail(record);
-  }, [triggerHaptic]);
+    openDetail(record);
+  }, [openDetail, triggerHaptic]);
 
   const onTagPress = useCallback((next: string) => {
     triggerHaptic('selection');
@@ -363,15 +331,7 @@ export default function HomeScreen({ navigation }: any) {
         <AddButton onPress={() => openUpload()} />
       </View>
       <Toast message={toast.message} anim={toast.anim} bottom={floatBottom + FLOAT_ROW_HEIGHT + 12} />
-      <RecordDetailSheet
-        record={detail}
-        onClose={() => setDetail(null)}
-        onCopy={(record) => {
-          setDetail(null);
-          void copyRecord(record);
-        }}
-        onSaveImage={(record) => void saveImage(record)}
-      />
+
     </>
   );
 }

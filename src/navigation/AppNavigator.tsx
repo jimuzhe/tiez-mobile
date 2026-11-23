@@ -6,6 +6,8 @@ import { StatusBar } from 'expo-status-bar';
 
 import HomeScreen from '../screens/HomeScreen';
 import UploadSheet from '../screens/UploadSheet';
+import RecordDetailSheet from '../screens/RecordDetailSheet';
+import type { HomeRecord } from '../lib/records';
 import ScannerScreen from '../screens/ScannerScreen';
 import SettingsStack from '../screens/settings/SettingsStack';
 import { useTheme } from '../theme/ThemeContext';
@@ -18,6 +20,7 @@ export type RootStackParamList = {
   Tabs: undefined;
   /** `text` prefills the box (from the "刚复制" bar); empty from ＋. */
   Upload: { text?: string } | undefined;
+  RecordDetail: { record: HomeRecord };
 };
 
 const RootStack = createNativeStackNavigator<RootStackParamList>();
@@ -139,6 +142,17 @@ export default function AppNavigator() {
           options={{
             presentation: 'formSheet',
             sheetAllowedDetents: 'fitToContents',
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 18,
+            contentStyle: { backgroundColor: colors.panel },
+          }}
+        />
+        <RootStack.Screen
+          name="RecordDetail"
+          component={RecordDetailSheet}
+          options={{
+            presentation: 'formSheet',
+            sheetAllowedDetents: [0.55, 1],
             sheetGrabberVisible: true,
             sheetCornerRadius: 18,
             contentStyle: { backgroundColor: colors.panel },
