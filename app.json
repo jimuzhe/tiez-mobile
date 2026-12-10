@@ -74,6 +74,7 @@
       "./plugins/withAndroidShortcuts",
       "./plugins/withClipboardKeyboard",
       "./plugins/withIOSSceneLifecycle",
+      "./plugins/withIOSBuildFixes",
       "react-native-bottom-tabs",
       [
         "expo-build-properties",
