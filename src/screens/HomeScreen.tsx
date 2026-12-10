@@ -1,40 +1,53 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Linking,
   Platform,
   Pressable,
   RefreshControl,
   SectionList,
+  type SectionListRenderItemInfo,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, type CompositeScreenProps } from '@react-navigation/native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { NativeBottomTabScreenProps } from '@bottom-tabs/react-navigation';
 import { Feather } from '@expo/vector-icons';
 import { useBottomTabBarHeight } from 'react-native-bottom-tabs';
-import * as Clipboard from 'expo-clipboard';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
 import { FontSize, Radius, Space } from '../theme/tokens';
 import { useHomeSync } from '../hooks/useHomeSync';
 import { useRecordSearch } from '../lib/recordSearch';
 import { filterRecords, splitPinned, type HomeRecord, type RecordFilter } from '../lib/records';
+import { onDeepLinkAction } from '../lib/deepLinkActions';
 import SyncStatusLine from '../components/home/SyncStatusLine';
 import TypeFilterMenu from '../components/home/TypeFilterMenu';
 import PasteBar from '../components/home/PasteBar';
 import AddButton, { ADD_BUTTON_SIZE, FLOATING_GAP } from '../components/home/AddButton';
 import RecordRow from '../components/home/RecordRow';
 import { copyRecordContent } from '../lib/recordActions';
+import { onToast, Toast, useToast } from '../components/Toast';
+import type { HomeStackParamList, RootStackParamList, TabParamList } from '../navigation/AppNavigator';
 
 /** Records rendered per page; more load as the list is scrolled. */
 const PAGE_SIZE = 30;
-import { onToast, Toast, useToast } from '../components/Toast';
 
 type Section = { key: 'pinned' | 'recent'; title: string; data: HomeRecord[] };
 
-export default function HomeScreen({ navigation }: any) {
+type Props = CompositeScreenProps<
+  NativeStackScreenProps<HomeStackParamList, 'Records'>,
+  CompositeScreenProps<
+    NativeBottomTabScreenProps<TabParamList, 'Home'>,
+    NativeStackScreenProps<RootStackParamList>
+  >
+>;
+
+const keyExtractor = (item: HomeRecord) => item.id;
+
+export default function HomeScreen({ navigation }: Props) {
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
   const tabBarHeight = useBottomTabBarHeight() ?? 0;
@@ -44,23 +57,16 @@ export default function HomeScreen({ navigation }: any) {
   const [refreshing, setRefreshing] = useState(false);
   const [uploading, setUploading] = useState(false);
   // Typed into the system search bar (see the 记录 stack's options).
-  const query = useRecordSearch();
+  const rawQuery = useRecordSearch();
+  const query = useDeferredValue(rawQuery);
   const [filter, setFilter] = useState<RecordFilter>('all');
   const [tag, setTag] = useState<string | null>(null);
   const [extraPages, setExtraPages] = useState(0);
-  const [, setClock] = useState(0);
-
-  // Keep "x 分钟前" labels current.
-  useEffect(() => {
-    const timer = setInterval(() => setClock((n) => n + 1), 30_000);
-    return () => clearInterval(timer);
-  }, []);
 
   useFocusEffect(
     useCallback(() => {
       void sync.onFocus();
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [sync.onFocus])
+    }, [sync.onFocus]),
   );
 
   const onRefresh = useCallback(async () => {
@@ -100,16 +106,32 @@ export default function HomeScreen({ navigation }: any) {
         openDetail(record);
         return;
       }
-      if (record.kind !== 'image') sync.setClipboardText(record.content.trim());
+      if (record.kind !== 'image') {
+        await sync.markSelfClipboardText(record.content.trim());
+      }
       triggerHaptic('success');
       toast.show('已复制');
     } catch (error) {
       Alert.alert('复制失败', error instanceof Error ? error.message : '复制失败');
     }
-  }, [openDetail, sync.setClipboardText, toast.show, triggerHaptic]);
+  }, [openDetail, sync.markSelfClipboardText, toast.show, triggerHaptic]);
 
   // Toasts from sheets (e.g. 复制 in the detail sheet) show here.
   useEffect(() => onToast(toast.show), [toast.show]);
+
+  // Centralized tiez://sync-now action dispatched from AppNavigator.
+  const syncActionRef = useRef<() => Promise<void>>(async () => {});
+  syncActionRef.current = async () => {
+    try {
+      await sync.refresh();
+      toast.show('已同步');
+    } catch (err) {
+      Alert.alert('同步失败', err instanceof Error ? err.message : '同步失败');
+    }
+  };
+  useEffect(() => onDeepLinkAction((action) => {
+    if (action === 'sync') void syncActionRef.current();
+  }), []);
 
   const onLongPress = useCallback((record: HomeRecord) => {
     triggerHaptic('selection');
@@ -132,84 +154,32 @@ export default function HomeScreen({ navigation }: any) {
     } else if (status.state === 'ok') void onRefresh();
   }, [navigation, onRefresh, sync.status]);
 
-  // Android tile, app shortcuts and tiez:// links.
-  const deepLinkRef = useRef<(url: string) => void>(() => {});
-  deepLinkRef.current = async (url: string) => {
-    if (url.includes('scanner')) {
-      triggerHaptic();
-      navigation.navigate('Scanner');
-      return;
-    }
-    if (url.includes('sync-pull')) {
-      triggerHaptic();
-      navigation.navigate('Home');
-      try {
-        const settings = await sync.loadSettings();
-        const entries = await sync.pull(settings, true);
-        // Same as before: put the newest text record straight onto the clipboard.
-        const first = entries[0];
-        if (first && ['text', 'code', 'url'].includes(first.content_type)) {
-          await Clipboard.setStringAsync(first.content);
-          sync.setClipboardText(first.content.trim());
-          Alert.alert('同步成功', `已自动复制最新内容：\n${first.content.substring(0, 50)}${first.content.length > 50 ? '...' : ''}`);
-        }
-      } catch (err: any) {
-        Alert.alert('获取失败', err?.message ?? '获取失败');
-      }
-      return;
-    }
-    if (url.includes('sync-push') || url.includes('sync-now')) {
-      navigation.navigate('Home');
-      const clip = await sync.readClipboard();
-      if (clip) {
-        triggerHaptic();
-        sync.upload([clip]).catch((err) => Alert.alert('快捷同步失败', err?.message ?? '同步失败'));
-      }
-    }
-  };
-
-  useEffect(() => {
-    const sub = Linking.addEventListener('url', ({ url }) => deepLinkRef.current(url));
-    Linking.getInitialURL().then((url) => {
-      if (url) deepLinkRef.current(url);
-    });
-    return () => sub.remove();
-  }, []);
-
-  // Records render a page at a time and the next page loads as the list
-  // nears its end, so there is no 显示更多 button to tap.
-  const pageSize = PAGE_SIZE;
   const isFiltering = Boolean(query.trim() || tag || filter !== 'all');
 
   useEffect(() => setExtraPages(0), [query, tag, filter]);
 
   const { sections, hiddenCount } = useMemo(() => {
     const { pinned, recent } = splitPinned(filterRecords(sync.records, { filter, query, tag }));
-    const limit = isFiltering ? recent.length : pageSize * (extraPages + 1);
+    const limit = isFiltering ? recent.length : PAGE_SIZE * (extraPages + 1);
     const out: Section[] = [];
     if (pinned.length) out.push({ key: 'pinned', title: '已固定', data: pinned });
     if (recent.length) out.push({ key: 'recent', title: '最近', data: recent.slice(0, limit) });
     return { sections: out, hiddenCount: Math.max(0, recent.length - limit) };
-  }, [extraPages, filter, isFiltering, pageSize, query, sync.records, tag]);
+  }, [extraPages, filter, isFiltering, query, sync.records, tag]);
 
   const unconfigured = sync.status.state === 'unconfigured';
   const firstLoad = sync.status.state === 'syncing' && sync.records.length === 0;
   const pending = sync.pendingClipboard;
 
   // iOS content runs under the translucent tab bar; Android lays it out above.
-  // Same gap above the tab bar as between the ＋ and the bar.
   const floatBottom = (Platform.OS === 'ios' ? tabBarHeight : 0) + FLOATING_GAP;
-  const FLOAT_ROW_HEIGHT = ADD_BUTTON_SIZE; // ＋ and the 刚复制 capsule share this height
-  // On iOS the list's automatic content inset already clears the tab bar,
-  // so only the floating row needs extra room.
+  const FLOAT_ROW_HEIGHT = ADD_BUTTON_SIZE;
   const listBottom = 8 + FLOAT_ROW_HEIGHT + 24;
 
   const openUpload = useCallback((text?: string) => {
     navigation.navigate('Upload', text ? { text } : undefined);
   }, [navigation]);
 
-  // 「全部 ▾」 lives in the navigation bar's right slot, so the row above the
-  // large title is used instead of adding a row under the search bar.
   const showFilter = sync.records.length > 0 || isFiltering;
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -228,11 +198,13 @@ export default function HomeScreen({ navigation }: any) {
     });
   }, [filter, navigation, showFilter, triggerHaptic]);
 
-  const statusLine = <SyncStatusLine status={sync.status} onPress={onPressStatus} />;
+  const statusLine = useMemo(
+    () => <SyncStatusLine status={sync.status} onPress={onPressStatus} />,
+    [sync.status, onPressStatus],
+  );
 
-  const header = (
+  const header = useMemo(() => (
     <View>
-      {/* With no sections to sit beside, the status gets its own short line. */}
       {sections.length === 0 && !unconfigured ? <View style={styles.statusAlone}>{statusLine}</View> : null}
       {tag ? (
         <Pressable onPress={() => setTag(null)} accessibilityRole="button" style={styles.tagFilter}>
@@ -263,17 +235,47 @@ export default function HomeScreen({ navigation }: any) {
         </View>
       ) : null}
     </View>
-  );
+  ), [colors, navigation, sections.length, statusLine, sync.dismissE2eWarning, sync.e2eWarning, tag, unconfigured]);
 
-  const empty = firstLoad ? (
-    <View style={styles.empty}><ActivityIndicator color={colors.mutedText} /></View>
-  ) : (
-    <View style={styles.empty}>
-      <Text style={[styles.emptyText, { color: colors.mutedText }]}>
-        {isFiltering ? '没有找到匹配的记录' : unconfigured ? '' : '还没有记录，下拉刷新试试'}
-      </Text>
+  const empty = useMemo(() => (
+    firstLoad ? (
+      <View style={styles.empty}><ActivityIndicator color={colors.mutedText} /></View>
+    ) : (
+      <View style={styles.empty}>
+        <Text style={[styles.emptyText, { color: colors.mutedText }]}>
+          {isFiltering ? '没有找到匹配的记录' : unconfigured ? '' : '还没有记录，下拉刷新试试'}
+        </Text>
+      </View>
+    )
+  ), [colors.mutedText, firstLoad, isFiltering, unconfigured]);
+
+  const firstSectionKey = sections[0]?.key;
+  const renderSectionHeader = useCallback(({ section }: { section: Section }) => (
+    <View style={styles.sectionHeader}>
+      <Text style={[styles.sectionTitle, { color: colors.mutedText }]}>{section.title}</Text>
+      {section.key === firstSectionKey ? statusLine : null}
     </View>
-  );
+  ), [colors.mutedText, firstSectionKey, statusLine]);
+
+  const renderSectionFooter = useCallback(() => <View style={styles.sectionGap} />, []);
+
+  const renderItem = useCallback(({ item, index, section }: SectionListRenderItemInfo<HomeRecord, Section>) => (
+    <RecordRow
+      record={item}
+      isFirst={index === 0}
+      isLast={index === section.data.length - 1}
+      activeTag={tag}
+      onPress={copyRecord}
+      onLongPress={onLongPress}
+      onTagPress={onTagPress}
+    />
+  ), [copyRecord, onLongPress, onTagPress, tag]);
+
+  const handleEndReached = useCallback(() => {
+    if (hiddenCount > 0) setExtraPages((n) => n + 1);
+  }, [hiddenCount]);
+
+  const listFooter = useMemo(() => <View style={{ paddingBottom: listBottom }} />, [listBottom]);
 
   // The list must be the screen's first child (no wrapping View) so the
   // system large title collapses as it scrolls.
@@ -282,42 +284,25 @@ export default function HomeScreen({ navigation }: any) {
       <SectionList
         style={{ backgroundColor: colors.background }}
         sections={sections}
-        keyExtractor={(item) => item.id}
+        keyExtractor={keyExtractor}
         contentInsetAdjustmentBehavior="automatic"
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        removeClippedSubviews={Platform.OS === 'android'}
+        initialNumToRender={16}
+        maxToRenderPerBatch={12}
+        windowSize={7}
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
-        renderSectionHeader={({ section }) => (
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: colors.mutedText }]}>{section.title}</Text>
-            {/* Sync status shares the first section's header line. */}
-            {section.key === sections[0]?.key ? statusLine : null}
-          </View>
-        )}
-        renderSectionFooter={() => <View style={styles.sectionGap} />}
-        renderItem={({ item, index, section }) => (
-          <RecordRow
-            record={item}
-            isFirst={index === 0}
-            isLast={index === section.data.length - 1}
-            activeTag={tag}
-            onPress={copyRecord}
-            onLongPress={onLongPress}
-            onTagPress={onTagPress}
-          />
-        )}
+        renderSectionHeader={renderSectionHeader}
+        renderSectionFooter={renderSectionFooter}
+        renderItem={renderItem}
         onEndReachedThreshold={0.5}
-        onEndReached={() => {
-          if (hiddenCount > 0) setExtraPages((n) => n + 1);
-        }}
-        ListFooterComponent={<View style={{ paddingBottom: listBottom }} />}
+        onEndReached={handleEndReached}
+        ListFooterComponent={listFooter}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.mutedText} />}
       />
-      {/* ＋ and 刚复制 share one row above the tab bar so they never overlap.
-          The iOS 26 tab bar is centred by the system and can't be moved, and
-          a 56pt circle beside it would collide on narrow phones. */}
       <View style={[styles.floatRow, { bottom: floatBottom }]} pointerEvents="box-none">
         {pending ? (
           <PasteBar
@@ -331,7 +316,6 @@ export default function HomeScreen({ navigation }: any) {
         <AddButton onPress={() => openUpload()} />
       </View>
       <Toast message={toast.message} anim={toast.anim} bottom={floatBottom + FLOAT_ROW_HEIGHT + 12} />
-
     </>
   );
 }

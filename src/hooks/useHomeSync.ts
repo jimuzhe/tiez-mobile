@@ -1,10 +1,13 @@
 // Data for the records home screen: settings, the phone's clipboard, records
 // pulled from WebDAV, what this phone uploaded, and the sync status.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import {
   fetchWebDavEntries,
+  getWebDavAccountFingerprint,
   isWebDavConfigured,
+  loadCachedWebDavEntries,
   loadMobileSyncSettings,
   loadPushClipboardHistory,
   setE2eMismatchListener,
@@ -12,6 +15,7 @@ import {
   type MobileSyncSettings,
   type SyncedEntry,
 } from '../lib/sync';
+import { getIosPasteboardState } from '../lib/keyboardClipboard';
 import { mergeRecords, type HomeRecord } from '../lib/records';
 import type { SyncStatus } from '../components/home/SyncStatusLine';
 import { onUploaded, uploadTexts } from '../lib/upload';
@@ -27,17 +31,53 @@ export function useHomeSync() {
   const [clipboardText, setClipboardText] = useState<string | null>(null);
   const [status, setStatus] = useState<SyncStatus>({ state: 'unconfigured' });
   const [e2eWarning, setE2eWarning] = useState(false);
-  const lastPullRef = useRef<{ at: number; url: string } | null>(null);
+
+  const lastPullRef = useRef<{ at: number; fingerprint: string } | null>(null);
   const lastSyncedAtRef = useRef<number | null>(null);
   const hasAutoPushedRef = useRef(false);
+  const pullGenerationRef = useRef(0);
+  const inFlightPullRef = useRef<Promise<SyncedEntry[]> | null>(null);
+  const lastChangeCountRef = useRef<number | null>(null);
+  const clipboardTextRef = useRef<string | null>(null);
+  const remoteCountRef = useRef(0);
+
+  useEffect(() => {
+    clipboardTextRef.current = clipboardText;
+  }, [clipboardText]);
+
+  useEffect(() => {
+    remoteCountRef.current = remote.length;
+  }, [remote.length]);
 
   useEffect(() => {
     setE2eMismatchListener(() => setE2eWarning(true));
     return () => setE2eMismatchListener(null);
   }, []);
 
-  const readClipboard = useCallback(async () => {
+  /**
+   * Reads clipboard text while avoiding redundant iOS 16+ system paste prompts:
+   * checks native UIPasteboard.changeCount + hasStrings first (neither triggers
+   * the permission banner) and skips getStringAsync when nothing changed.
+   */
+  const readClipboard = useCallback(async (options: { force?: boolean } = {}) => {
     try {
+      if (Platform.OS === 'ios') {
+        const pb = await getIosPasteboardState();
+        if (pb) {
+          if (!pb.hasStrings) {
+            lastChangeCountRef.current = pb.changeCount;
+            setClipboardText(null);
+            return null;
+          }
+          if (!options.force && lastChangeCountRef.current === pb.changeCount) {
+            return clipboardTextRef.current;
+          }
+          lastChangeCountRef.current = pb.changeCount;
+        } else if (!(await Clipboard.hasStringAsync().catch(() => true))) {
+          setClipboardText(null);
+          return null;
+        }
+      }
       const text = (await Clipboard.getStringAsync()).trim();
       setClipboardText(text || null);
       return text || null;
@@ -47,14 +87,40 @@ export function useHomeSync() {
     }
   }, []);
 
+  /** Records text written by this app itself so the next focus check won't re-prompt on iOS. */
+  const markSelfClipboardText = useCallback(async (text: string) => {
+    setClipboardText(text || null);
+    if (Platform.OS === 'ios') {
+      const pb = await getIosPasteboardState();
+      if (pb) lastChangeCountRef.current = pb.changeCount;
+    }
+  }, []);
+
   const reloadLocal = useCallback(async () => {
     const history = await loadPushClipboardHistory().catch(() => []);
     setLocal(history);
     return history;
   }, []);
 
-  /** Pulls from WebDAV. Throws only when `throwOnError` is set. */
-  const pull = useCallback(async (nextSettings: MobileSyncSettings, throwOnError = false): Promise<SyncedEntry[]> => {
+  /** Show the last pull from disk so cold start is not an empty spinner. */
+  const hydrateFromCache = useCallback(async (nextSettings: MobileSyncSettings) => {
+    if (!isWebDavConfigured(nextSettings)) return [];
+    const cached = await loadCachedWebDavEntries(nextSettings).catch(() => []);
+    if (cached.length === 0) return [];
+    setRemote(cached);
+    if (lastSyncedAtRef.current == null) {
+      lastSyncedAtRef.current = cached[0]?.timestamp ?? null;
+    }
+    return cached;
+  }, []);
+
+  /** Pulls from WebDAV with in-flight deduplication and generation guard. */
+  const pull = useCallback(async (
+    nextSettings: MobileSyncSettings,
+    options: { throwOnError?: boolean; force?: boolean } = {},
+  ): Promise<SyncedEntry[]> => {
+    const { throwOnError = false, force = false } = options;
+
     if (!isWebDavConfigured(nextSettings)) {
       lastPullRef.current = null;
       if (SAMPLE_RECORDS_ENABLED) {
@@ -69,20 +135,44 @@ export function useHomeSync() {
       return [];
     }
 
+    if (inFlightPullRef.current && !force) {
+      try {
+        return await inFlightPullRef.current;
+      } catch (error) {
+        if (throwOnError) throw error;
+        return [];
+      }
+    }
+
+    const generation = ++pullGenerationRef.current;
+    const fingerprint = getWebDavAccountFingerprint(nextSettings);
     setStatus({ state: 'syncing', lastSyncedAt: lastSyncedAtRef.current });
-    try {
+
+    const task = (async () => {
       const entries = await fetchWebDavEntries(nextSettings);
+      if (generation !== pullGenerationRef.current) return entries;
       setRemote(entries);
       const now = Date.now();
       lastSyncedAtRef.current = now;
-      lastPullRef.current = { at: now, url: nextSettings.webdavUrl };
+      lastPullRef.current = { at: now, fingerprint };
       setStatus({ state: 'ok', lastSyncedAt: now });
       return entries;
+    })();
+
+    inFlightPullRef.current = task;
+    try {
+      return await task;
     } catch (error) {
-      const message = error instanceof Error ? error.message : '拉取失败';
-      setStatus({ state: 'error', message, lastSyncedAt: lastSyncedAtRef.current });
+      if (generation === pullGenerationRef.current) {
+        const message = error instanceof Error ? error.message : '拉取失败';
+        setStatus({ state: 'error', message, lastSyncedAt: lastSyncedAtRef.current });
+      }
       if (throwOnError) throw error;
       return [];
+    } finally {
+      if (inFlightPullRef.current === task) {
+        inFlightPullRef.current = null;
+      }
     }
   }, []);
 
@@ -98,7 +188,7 @@ export function useHomeSync() {
   // Uploads from the sheet or elsewhere refresh the local part of the list.
   useEffect(() => onUploaded(() => void reloadLocal()), [reloadLocal]);
 
-  /** Runs when the tab gains focus. */
+  /** Runs when the tab gains focus or the app returns to the foreground. */
   const onFocus = useCallback(async () => {
     const [nextSettings, clip] = await Promise.all([loadSettings(), readClipboard(), reloadLocal()]);
 
@@ -107,17 +197,52 @@ export function useHomeSync() {
       upload([clip]).catch(() => {});
     }
 
-    const last = lastPullRef.current;
-    const stale = !last || last.url !== nextSettings.webdavUrl || Date.now() - last.at > FOCUS_REFRESH_AFTER_MS;
-    if (stale) await pull(nextSettings);
-  }, [loadSettings, pull, readClipboard, reloadLocal, upload]);
+    if (!isWebDavConfigured(nextSettings)) {
+      await pull(nextSettings);
+      return;
+    }
 
-  /** Pull-to-refresh: re-read everything and always pull. */
+    const fingerprint = getWebDavAccountFingerprint(nextSettings);
+    const last = lastPullRef.current;
+    const configChanged = !last || last.fingerprint !== fingerprint;
+
+    // Hydrate from disk cache on cold start or account change so rows appear immediately.
+    if (configChanged || remoteCountRef.current === 0) {
+      await hydrateFromCache(nextSettings);
+    }
+
+    const stale = configChanged || Date.now() - last.at > FOCUS_REFRESH_AFTER_MS;
+    if (stale) {
+      await pull(nextSettings);
+    } else if (!inFlightPullRef.current) {
+      setStatus({ state: 'ok', lastSyncedAt: lastSyncedAtRef.current ?? Date.now() });
+    }
+  }, [hydrateFromCache, loadSettings, pull, readClipboard, reloadLocal, upload]);
+
+  /** Pull-to-refresh: re-read everything and always force a network pull. */
   const refresh = useCallback(async () => {
     const [nextSettings] = await Promise.all([loadSettings(), readClipboard(), reloadLocal()]);
-    await pull(nextSettings, true);
+    if (isWebDavConfigured(nextSettings) && remoteCountRef.current === 0) {
+      await hydrateFromCache(nextSettings);
+    }
+    await pull(nextSettings, { throwOnError: true, force: true });
     return nextSettings;
-  }, [loadSettings, pull, readClipboard, reloadLocal]);
+  }, [hydrateFromCache, loadSettings, pull, readClipboard, reloadLocal]);
+
+  // Keep clipboard detection & stale sync fresh when returning from another app while already on Home.
+  const onFocusRef = useRef(onFocus);
+  onFocusRef.current = onFocus;
+  useEffect(() => {
+    let previous = AppState.currentState;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      const becameActive = previous !== 'active' && nextState === 'active';
+      previous = nextState;
+      if (becameActive) {
+        void onFocusRef.current();
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const records: HomeRecord[] = useMemo(() => mergeRecords(remote, local), [remote, local]);
 
@@ -128,14 +253,17 @@ export function useHomeSync() {
     return known ? null : clipboardText;
   }, [clipboardText, records]);
 
+  const dismissE2eWarning = useCallback(() => setE2eWarning(false), []);
+
   return {
     settings,
     records,
     status,
     e2eWarning,
-    dismissE2eWarning: () => setE2eWarning(false),
+    dismissE2eWarning,
     pendingClipboard,
     setClipboardText,
+    markSelfClipboardText,
     readClipboard,
     loadSettings,
     pull,

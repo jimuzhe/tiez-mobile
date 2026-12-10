@@ -38,7 +38,7 @@ module.exports = function withClipboardKeyboard(config) {
       fs.copyFileSync(path.join(__dirname, folder, file), path.join(directory, file));
     }
     fs.writeFileSync(path.join(directory, 'Info.plist'), plist.build({
-      CFBundleDisplayName: 'TieZ 剪贴板',
+      CFBundleDisplayName: '剪贴板',
       CFBundleExecutable: '$(EXECUTABLE_NAME)',
       CFBundleIdentifier: '$(PRODUCT_BUNDLE_IDENTIFIER)',
       CFBundleInfoDictionaryVersion: '6.0',

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -11,6 +11,15 @@ interface HapticContextType {
 }
 
 const HapticContext = createContext<HapticContextType | undefined>(undefined);
+
+/** Map our 1–5 strength slider to a real ImpactFeedbackStyle. */
+function styleForLevel(level: number): Haptics.ImpactFeedbackStyle {
+  if (level >= 5) return Haptics.ImpactFeedbackStyle.Heavy;
+  if (level >= 4) return Haptics.ImpactFeedbackStyle.Rigid;
+  if (level >= 3) return Haptics.ImpactFeedbackStyle.Medium;
+  if (level >= 2) return Haptics.ImpactFeedbackStyle.Soft;
+  return Haptics.ImpactFeedbackStyle.Light;
+}
 
 export const HapticProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [hapticLevel, setLevel] = useState<number>(3);
@@ -39,49 +48,55 @@ export const HapticProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const triggerHaptic = useCallback((style?: HapticStyle) => {
-    const currentLevel = hapticLevelRef.current;
-    if (currentLevel === 0) return;
+    // A bare number is a settings-slider preview for that exact strength.
+    // Passing the raw level used to cast 1/2/3… into ImpactFeedbackStyle,
+    // which the native API ignores — so the slider felt dead.
+    if (typeof style === 'number') {
+      if (style <= 0) return;
+      void Haptics.impactAsync(styleForLevel(style)).catch(() => {});
+      return;
+    }
+
+    if (hapticLevelRef.current === 0) return;
 
     if (style === 'selection') {
-      Haptics.selectionAsync();
+      void Haptics.selectionAsync().catch(() => {});
       return;
     }
     if (style === 'success') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       return;
     }
     if (style === 'warning') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
       return;
     }
     if (style === 'error') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       return;
     }
 
     let impactStyle: Haptics.ImpactFeedbackStyle;
-    
     if (style === 'light') {
       impactStyle = Haptics.ImpactFeedbackStyle.Light;
     } else if (style === 'medium') {
       impactStyle = Haptics.ImpactFeedbackStyle.Medium;
     } else if (style === 'heavy') {
       impactStyle = Haptics.ImpactFeedbackStyle.Heavy;
-    } else if (typeof style === 'number') {
-      impactStyle = style as unknown as Haptics.ImpactFeedbackStyle;
     } else {
-      // Default behavior based on level
-      impactStyle = 
-        currentLevel >= 4 ? Haptics.ImpactFeedbackStyle.Heavy :
-        currentLevel >= 2 ? Haptics.ImpactFeedbackStyle.Medium :
-        Haptics.ImpactFeedbackStyle.Light;
+      impactStyle = styleForLevel(hapticLevelRef.current);
     }
 
-    Haptics.impactAsync(impactStyle);
+    void Haptics.impactAsync(impactStyle).catch(() => {});
   }, []);
 
+  const value = useMemo(
+    () => ({ hapticLevel, setHapticLevel, triggerHaptic }),
+    [hapticLevel, setHapticLevel, triggerHaptic],
+  );
+
   return (
-    <HapticContext.Provider value={{ hapticLevel, setHapticLevel, triggerHaptic }}>
+    <HapticContext.Provider value={value}>
       {children}
     </HapticContext.Provider>
   );

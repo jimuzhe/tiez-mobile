@@ -1,0 +1,26 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <service
+      android:name="com.jimuzhe.tiez.keyboard.TieZKeyboardService"
+      android:label="@string/tiez_keyboard_label"
+      android:permission="android.permission.BIND_INPUT_METHOD"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.view.InputMethod" />
+      </intent-filter>
+      <meta-data
+        android:name="android.view.im"
+        android:resource="@xml/tiez_keyboard_method" />
+    </service>
+
+    <provider
+      android:name="com.jimuzhe.tiez.keyboard.KeyboardMediaFileProvider"
+      android:authorities="${applicationId}.tiezkeyboard.fileprovider"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/tiez_keyboard_file_paths" />
+    </provider>
+  </application>
+</manifest>

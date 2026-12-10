@@ -1,101 +1,152 @@
+import ImageIO
 import UIKit
 
 final class KeyboardViewController: UIInputViewController, UITableViewDataSource, UITableViewDelegate {
-  private let table = UITableView(frame: .zero, style: .insetGrouped)
+  private static let codeRegex = try? NSRegularExpression(
+    pattern: #"^\s*[$>#]|[{};]|^\s*(npm|git|cd|sudo) "#
+  )
+
+  private let table = UITableView(frame: .zero, style: .plain)
   private let status = UILabel()
   private let emptyMessage = KeyboardMessageView()
   private let feedback = KeyboardFeedback()
-  private var thumbnails: [String: UIImage] = [:]
-  private let letterKeys = UIStackView()
-  private var letterButtons: [UIButton] = []
+  private let thumbnails: NSCache<NSString, UIImage> = {
+    let cache = NSCache<NSString, UIImage>()
+    cache.countLimit = 20
+    cache.totalCostLimit = 2 * 1024 * 1024
+    return cache
+  }()
+  private var pendingThumbnailKeys: Set<String> = []
+  private var thumbnailTasks: [String: Task<Void, Never>] = [:]
   private var items: [KeyboardClipboardItem] = []
   private var updatedAt: Date?
   private var refreshTask: Task<Void, Never>?
+  private var refreshGeneration = 0
   private var refreshStatus: String?
   private var copyTask: Task<Void, Never>?
   private var copyStatus: String?
-  private var showingLetters = false
-  private var shifted = false
-  private lazy var inputModeButton = button(symbol: "globe", label: "切换键盘")
-  private lazy var panelButton = button(title: "ABC", label: "英文字母键盘")
+  private var copyStatusColor: UIColor?
+  private var statusResetTask: Task<Void, Never>?
+  private var deleteTimer: Timer?
+  private var deleteHeld = false
+  /// Must be a classic custom button: `UIButton.Configuration` and extra
+  /// `UIAction`s break `handleInputModeList(from:with:)`, so the globe
+  /// appears to do nothing / leaves you with no keyboard.
+  private lazy var inputModeButton: UIButton = {
+    let button = UIButton(type: .custom)
+    button.setImage(
+      UIImage(systemName: "globe", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)),
+      for: .normal
+    )
+    button.tintColor = KeyboardTheme.textPrimary
+    button.accessibilityLabel = "切换键盘"
+    button.backgroundColor = .clear
+    button.isOpaque = false
+    return button
+  }()
+  private lazy var transferKey = IconKeyButton(symbol: "paperplane", pointSize: 16, accessibility: "文件传输，打开互传")
+  private lazy var refreshKey = IconKeyButton(symbol: "arrow.clockwise", pointSize: 16, accessibility: "立即刷新同步")
+  private lazy var deleteKey = IconKeyButton(symbol: "delete.left", pointSize: 18, accessibility: "删除")
 
   override func loadView() {
-    // A keyboard-style input view that opts in to the system click sound.
+    // A keyboard-style input view that opts in to the system click sound
+    // and inherits the native iOS keyboard backdrop.
     inputView = ClickInputView(frame: .zero, inputViewStyle: .keyboard)
     view = inputView
   }
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    // Clear, so the system keyboard backdrop shows through and the TieZ
-    // keyboard blends with the system bar below it.
     view.backgroundColor = .clear
+    view.isOpaque = false
     feedback.enabled = { [weak self] in self?.hasFullAccess ?? false }
 
+    // System API: every touch phase must go here so tap advances and long-press
+    // shows the keyboard list. Do not attach UIAction on this control.
     inputModeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
-    inputModeButton.addAction(UIAction { [weak self] _ in self?.feedback.key() }, for: .touchUpInside)
-    panelButton.addAction(UIAction { [weak self] _ in
+
+    transferKey.accessibilityHint = "打开 TieZ 的互传页面"
+    transferKey.addAction(UIAction { [weak self] _ in self?.openTransfer() }, for: .touchUpInside)
+
+    refreshKey.accessibilityHint = "马上重新拉取剪贴板同步"
+    refreshKey.addAction(UIAction { [weak self] _ in
       self?.feedback.key()
-      self?.switchPanel()
+      self?.refreshNow()
     }, for: .touchUpInside)
-    let delete = button(symbol: "delete.left", label: "删除")
-    delete.addAction(UIAction { [weak self] _ in
-      self?.feedback.key()
-      self?.textDocumentProxy.deleteBackward()
-    }, for: .touchUpInside)
+
+    deleteKey.addAction(UIAction { [weak self] _ in self?.startDeleting() }, for: .touchDown)
+    let release: UIControl.Event = [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit]
+    deleteKey.addAction(UIAction { [weak self] _ in self?.stopDeleting() }, for: release)
 
     status.font = KeyboardTheme.meta
-    status.adjustsFontForContentSizeCategory = true
-    status.textColor = KeyboardTheme.textMuted
+    status.textColor = KeyboardTheme.textSecondary
     status.textAlignment = .center
-    status.adjustsFontSizeToFitWidth = true
+    status.lineBreakMode = .byTruncatingTail
     status.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    let toolbar = UIStackView(arrangedSubviews: [inputModeButton, panelButton, status, delete])
-    toolbar.spacing = 6
-    toolbar.isLayoutMarginsRelativeArrangement = true
-    toolbar.directionalLayoutMargins = .init(top: 0, leading: 8, bottom: 0, trailing: 8)
-    toolbar.heightAnchor.constraint(equalToConstant: 40).isActive = true
-    for key in [inputModeButton, panelButton, delete] {
-      let width = key.widthAnchor.constraint(equalToConstant: 52)
-      width.priority = .defaultHigh
-      width.isActive = true
-    }
-    let swappablePanel = UIView()
-    swappablePanel.addSubview(table)
-    swappablePanel.addSubview(letterKeys)
+    // Keep status readable: temporary hints ("同步中…", "需开启完全访问")
+    // were getting compressed to zero width between the icon keys.
+    status.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+    status.setContentCompressionResistancePriority(.required, for: .vertical)
 
-    // Inset grouped like the app's 记录 list, with tighter margins for the
-    // keyboard's height.
+    let toolbar = UIStackView(arrangedSubviews: [inputModeButton, transferKey, refreshKey, status, deleteKey])
+    toolbar.axis = .horizontal
+    toolbar.alignment = .fill
+    toolbar.spacing = 4
+    toolbar.isLayoutMarginsRelativeArrangement = true
+    toolbar.directionalLayoutMargins = .init(top: 3, leading: 10, bottom: 3, trailing: 10)
+    toolbar.heightAnchor.constraint(equalToConstant: 42).isActive = true
+
+    NSLayoutConstraint.activate([
+      inputModeButton.widthAnchor.constraint(equalToConstant: 38),
+      transferKey.widthAnchor.constraint(equalToConstant: 38),
+      refreshKey.widthAnchor.constraint(equalToConstant: 38),
+      deleteKey.widthAnchor.constraint(equalToConstant: 44),
+    ])
+
+    let divider = UIView()
+    divider.backgroundColor = KeyboardTheme.line
+    divider.heightAnchor.constraint(equalToConstant: 1.0 / max(UIScreen.main.scale, 2.0)).isActive = true
+
+    let history = UIView()
+    history.backgroundColor = .clear
+    history.isOpaque = false
+    history.addSubview(table)
+
     table.backgroundColor = .clear
+    table.isOpaque = false
+    table.backgroundView = nil
+    table.contentInsetAdjustmentBehavior = .never
+    table.insetsContentViewsToSafeArea = false
     table.alwaysBounceVertical = true
-    table.rowHeight = UITableView.automaticDimension
-    table.estimatedRowHeight = 60
+    table.separatorStyle = .singleLine
     table.separatorColor = KeyboardTheme.line
-    table.separatorInset = .init(top: 0, left: 14, bottom: 0, right: 0)
-    table.directionalLayoutMargins = .init(top: 0, leading: 8, bottom: 0, trailing: 8)
+    table.separatorInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
+    table.layoutMargins = .zero
+    table.rowHeight = UITableView.automaticDimension
+    table.estimatedRowHeight = 56
     table.sectionHeaderTopPadding = 0
-    table.sectionHeaderHeight = 4
-    table.sectionFooterHeight = 8
+    table.tableHeaderView = UIView(frame: .init(x: 0, y: 0, width: 0, height: CGFloat.leastNormalMagnitude))
+    table.tableFooterView = UIView(frame: .init(x: 0, y: 0, width: 0, height: CGFloat.leastNormalMagnitude))
     table.dataSource = self
     table.delegate = self
     table.register(HistoryCell.self, forCellReuseIdentifier: HistoryCell.id)
+
     let refresh = UIRefreshControl()
+    refresh.tintColor = KeyboardTheme.textSecondary
     refresh.addAction(UIAction { [weak self] _ in
       self?.feedback.key()
-      self?.refreshHistory()
+      self?.refreshHistory(manual: true)
     }, for: .valueChanged)
     table.refreshControl = refresh
-    configureLetterKeys()
 
-    let layout = UIStackView(arrangedSubviews: [toolbar, swappablePanel])
+    let layout = UIStackView(arrangedSubviews: [toolbar, divider, history])
     layout.axis = .vertical
-    layout.spacing = 2
+    layout.spacing = 0
     view.addSubview(layout)
-    pin(layout, to: view, inset: 4)
-    pin(table, to: swappablePanel)
-    pin(letterKeys, to: swappablePanel, inset: 4)
-    let height = view.heightAnchor.constraint(equalToConstant: 264)
+    pin(layout, to: view)
+    pin(table, to: history)
+
+    let height = view.heightAnchor.constraint(equalToConstant: 268)
     height.priority = .defaultHigh
     height.isActive = true
     updatePanel()
@@ -103,11 +154,8 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
-    showingLetters = false
-    shifted = false
     refreshStatus = nil
-    copyStatus = nil
-    updateLetterLabels()
+    clearCopyStatus()
     showHistory(try? KeyboardHistory.read())
   }
 
@@ -117,13 +165,105 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     refreshHistory()
   }
 
+  override func didReceiveMemoryWarning() {
+    super.didReceiveMemoryWarning()
+    thumbnails.removeAllObjects()
+  }
+
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
     refreshTask?.cancel()
     refreshTask = nil
+    refreshKey.setLoading(false)
     copyTask?.cancel()
     copyTask = nil
+    statusResetTask?.cancel()
+    statusResetTask = nil
+    thumbnailTasks.values.forEach { $0.cancel() }
+    thumbnailTasks.removeAll()
+    pendingThumbnailKeys.removeAll()
     table.refreshControl?.endRefreshing()
+    stopDeleting()
+  }
+
+  /// One character on press, then more while the key is held. The timer has
+  /// to run in the common mode: the default mode does not fire during a touch.
+  private func startDeleting() {
+    deleteHeld = true
+    deleteOnce()
+    scheduleDelete(after: 0.45, every: 0.1)
+  }
+
+  private func scheduleDelete(after delay: TimeInterval, every interval: TimeInterval) {
+    deleteTimer?.invalidate()
+    let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+      guard let self, self.deleteHeld else { return }
+      self.deleteOnce()
+      self.repeatDeleting(every: interval)
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    deleteTimer = timer
+  }
+
+  private func repeatDeleting(every interval: TimeInterval) {
+    deleteTimer?.invalidate()
+    var ticks = 0
+    let timer = Timer(timeInterval: interval, repeats: true) { [weak self] timer in
+      guard let self, self.deleteHeld else { timer.invalidate(); return }
+      self.deleteOnce()
+      ticks += 1
+      if interval > 0.05, ticks == 8 {
+        timer.invalidate()
+        self.repeatDeleting(every: 0.05)
+      }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    deleteTimer = timer
+  }
+
+  private func deleteOnce() {
+    feedback.key()
+    textDocumentProxy.deleteBackward()
+  }
+
+  private func stopDeleting() {
+    deleteHeld = false
+    deleteTimer?.invalidate()
+    deleteTimer = nil
+  }
+
+  /// Leaves the keyboard and opens TieZ on the 互传 tab.
+  private func openTransfer() {
+    feedback.key()
+    guard hasFullAccess else {
+      showTemporaryStatus("需开启完全访问", color: KeyboardTheme.textSecondary)
+      return
+    }
+    guard let url = URL(string: "tiez://scanner") else { return }
+    // `extensionContext.open` often no-ops from a keyboard. Prefer the
+    // responder-chain `openURL:` that reaches UIApplication.
+    if openHostApp(url) { return }
+    extensionContext?.open(url) { [weak self] opened in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        if opened { return }
+        self.feedback.failure()
+        self.showTemporaryStatus("无法打开 TieZ", color: KeyboardTheme.textSecondary)
+      }
+    }
+  }
+
+  @discardableResult
+  private func openHostApp(_ url: URL) -> Bool {
+    var responder: UIResponder? = self
+    while let current = responder {
+      if let application = current as? UIApplication {
+        application.open(url, options: [:], completionHandler: nil)
+        return true
+      }
+      responder = current.next
+    }
+    return false
   }
 
   private func showHistory(_ history: KeyboardHistory?) {
@@ -131,15 +271,15 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     items = remote?.items ?? history?.items ?? []
     updatedAt = remote?.fetchedAt ?? history?.updatedAt
     if history == nil {
-      emptyMessage.show("还没有开启键盘历史", "在 TieZ 的「设置 → 剪贴板键盘」里打开")
+      emptyMessage.show("还没有开启键盘历史", "在 TieZ 的「设置 → 键盘」里打开", symbol: "keyboard")
     } else if history?.connectionID == nil {
-      emptyMessage.show("还没有记录", "在 TieZ 设置里开启「键盘自动拉取」，或打开 TieZ 记录页拉取一次")
+      emptyMessage.show("还没有记录", "在 TieZ 设置里开启「键盘自动拉取」，或打开 TieZ 记录页拉取一次", symbol: "arrow.triangle.2.circlepath")
     } else if !hasFullAccess {
-      emptyMessage.show("需要「允许完全访问」", "在系统设置 → 通用 → 键盘 → 键盘 → TieZ 剪贴板中打开，才能从 WebDAV 拉取")
-    } else if refreshStatus != nil, refreshStatus != "正在拉取…" {
-      emptyMessage.show("暂时连不上 WebDAV", "检查网络后下拉重试")
+      emptyMessage.show("需要「允许完全访问」", "在系统设置 → 通用 → 键盘 → 键盘 → TieZ → 剪贴板中打开，才能从 WebDAV 拉取", symbol: "lock.shield")
+    } else if refreshStatus != nil, refreshStatus != "同步中…" {
+      emptyMessage.show("暂时连不上 WebDAV", "检查网络后点上方刷新重试", symbol: "wifi.exclamationmark")
     } else {
-      emptyMessage.show("暂无已同步的记录", "电脑上复制的内容会出现在这里")
+      emptyMessage.show("暂无已同步的记录", "电脑上复制的内容会出现在这里", symbol: "doc.on.clipboard")
     }
     table.backgroundView = items.isEmpty ? emptyMessage : nil
     table.refreshControl?.isEnabled = history?.connectionID != nil && hasFullAccess
@@ -147,21 +287,42 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     updatePanel()
   }
 
-  private func refreshHistory() {
+  /// Starts a pull even if one is already running.
+  private func refreshNow() {
+    refreshGeneration += 1
+    refreshTask?.cancel()
+    refreshTask = nil
+    refreshHistory(manual: true)
+  }
+
+  private func refreshHistory(manual: Bool = false) {
     guard refreshTask == nil else { return }
-    if copyTask == nil { copyStatus = nil }
+    if copyTask == nil { clearCopyStatus() }
     let storedHistory = try? KeyboardHistory.read()
     guard let history = storedHistory, history.connectionID != nil, hasFullAccess else {
       table.refreshControl?.endRefreshing()
-      refreshStatus = storedHistory?.connectionID == nil ? nil : "开启完全访问后可自动拉取"
+      refreshKey.setLoading(false)
+      refreshStatus = nil
+      if manual {
+        if storedHistory?.connectionID == nil {
+          showTemporaryStatus("请先在 App 配置同步", color: KeyboardTheme.textSecondary)
+        } else {
+          showTemporaryStatus("需开启完全访问", color: KeyboardTheme.textSecondary)
+        }
+      } else if storedHistory?.connectionID != nil {
+        refreshStatus = "需开启完全访问"
+      }
       showHistory(storedHistory)
       return
     }
 
-    refreshStatus = "正在拉取…"
+    refreshStatus = "同步中…"
+    refreshKey.setLoading(true)
     updatePanel()
+    let generation = refreshGeneration
     refreshTask = Task { [weak self] in
       guard let self else { return }
+      var succeeded = false
       do {
         guard let connection = try KeyboardWebDAVConnection.read() else { throw KeyboardWebDAVError.incompleteSync }
         let client = try KeyboardWebDAVClient(connection: connection)
@@ -173,14 +334,20 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
           try KeyboardHistory.write(result, to: "remote.json")
         }
         refreshStatus = nil
+        succeeded = true
       } catch {
         guard !Task.isCancelled else { return }
-        refreshStatus = "拉取失败 · 显示缓存"
+        refreshStatus = "同步失败"
         feedback.failure()
       }
+      guard generation == refreshGeneration else { return }
       refreshTask = nil
+      refreshKey.setLoading(false)
       table.refreshControl?.endRefreshing()
       showHistory(try? KeyboardHistory.read())
+      if succeeded, manual {
+        showTemporaryStatus("已同步", color: KeyboardTheme.success, duration: 1_200_000_000)
+      }
     }
   }
 
@@ -189,112 +356,41 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     inputModeButton.isHidden = !needsInputModeSwitchKey
   }
 
-  private func switchPanel() {
-    showingLetters.toggle()
+  private func clearCopyStatus() {
+    statusResetTask?.cancel()
+    statusResetTask = nil
+    copyStatus = nil
+    copyStatusColor = nil
+  }
+
+  private func showTemporaryStatus(_ message: String, color: UIColor, duration: UInt64 = 1_400_000_000) {
+    statusResetTask?.cancel()
+    copyStatus = message
+    copyStatusColor = color
     updatePanel()
+    statusResetTask = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: duration)
+      guard !Task.isCancelled, let self else { return }
+      self.copyStatus = nil
+      self.copyStatusColor = nil
+      self.updatePanel()
+    }
   }
 
   private func updatePanel() {
-    table.isHidden = showingLetters
-    letterKeys.isHidden = !showingLetters
-    panelButton.configuration?.title = showingLetters ? "剪贴板" : "ABC"
-    panelButton.accessibilityLabel = showingLetters ? "剪贴板历史" : "英文字母键盘"
-    if showingLetters {
-      status.text = "TieZ 英文"
-    } else if let copyStatus {
+    if let copyStatus {
       status.text = copyStatus
+      status.textColor = copyStatusColor ?? KeyboardTheme.textSecondary
     } else if let refreshStatus {
       status.text = refreshStatus
+      status.textColor = KeyboardTheme.textSecondary
     } else if let updatedAt {
-      status.text = "同步于 \(updatedAt.formatted(.relative(presentation: .named)))"
+      status.text = updatedAt.formatted(.relative(presentation: .named))
+      status.textColor = KeyboardTheme.textSecondary
     } else {
-      status.text = "TieZ 剪贴板"
+      status.text = "TieZ"
+      status.textColor = KeyboardTheme.textMuted
     }
-  }
-
-  private func configureLetterKeys() {
-    letterKeys.axis = .vertical
-    letterKeys.distribution = .fillEqually
-    letterKeys.spacing = 4
-    for letters in ["qwertyuiop", "asdfghjkl", "zxcvbnm"] {
-      let keys = letters.map { character -> UIButton in
-        let letter = String(character)
-        let key = button(title: letter)
-        key.addAction(UIAction { [weak self] _ in
-          self?.feedback.key()
-          self?.typeLetter(letter)
-        }, for: .touchUpInside)
-        letterButtons.append(key)
-        return key
-      }
-      let row = UIStackView(arrangedSubviews: keys)
-      row.distribution = .fillEqually
-      row.spacing = 4
-      letterKeys.addArrangedSubview(row)
-    }
-    let shift = button(symbol: "shift", label: "切换大小写")
-    shift.addAction(UIAction { [weak self] _ in
-      self?.feedback.key()
-      self?.shifted.toggle()
-      self?.updateLetterLabels()
-    }, for: .touchUpInside)
-    let space = button(title: "空格")
-    space.addAction(UIAction { [weak self] _ in
-      self?.feedback.key()
-      self?.textDocumentProxy.insertText(" ")
-    }, for: .touchUpInside)
-    let enter = button(symbol: "return", label: "换行")
-    enter.addAction(UIAction { [weak self] _ in
-      self?.feedback.key()
-      self?.textDocumentProxy.insertText("\n")
-    }, for: .touchUpInside)
-    let bottom = UIStackView(arrangedSubviews: [shift, space, enter])
-    bottom.spacing = 4
-    shift.widthAnchor.constraint(equalToConstant: 54).isActive = true
-    enter.widthAnchor.constraint(equalTo: shift.widthAnchor).isActive = true
-    letterKeys.addArrangedSubview(bottom)
-  }
-
-  private func updateLetterLabels() {
-    for (key, letter) in zip(letterButtons, "qwertyuiopasdfghjklzxcvbnm") {
-      key.configuration?.title = shifted ? letter.uppercased() : String(letter)
-    }
-  }
-
-  private func typeLetter(_ letter: String) {
-    textDocumentProxy.insertText(shifted ? letter.uppercased() : letter)
-    if shifted {
-      shifted = false
-      updateLetterLabels()
-    }
-  }
-
-  private func button(title: String? = nil, symbol: String? = nil, label: String? = nil) -> UIButton {
-    var configuration = UIButton.Configuration.filled()
-    configuration.title = title
-    configuration.image = symbol.flatMap {
-      UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .regular))
-    }
-    configuration.baseForegroundColor = KeyboardTheme.textPrimary
-    configuration.background.cornerRadius = KeyboardTheme.keyRadius
-    configuration.cornerStyle = .fixed
-    configuration.contentInsets = .init(top: 2, leading: 2, bottom: 2, trailing: 2)
-    configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-      var attributes = attributes
-      attributes.font = .systemFont(ofSize: 17)
-      return attributes
-    }
-    let button = UIButton(configuration: configuration)
-    // Keys look like system keys: a solid key colour that darkens while held.
-    button.configurationUpdateHandler = { button in
-      button.configuration?.background.backgroundColor = button.isHighlighted ? KeyboardTheme.keyPressed : KeyboardTheme.key
-    }
-    button.layer.shadowColor = UIColor.black.cgColor
-    button.layer.shadowOpacity = 0.12
-    button.layer.shadowOffset = CGSize(width: 0, height: 1)
-    button.layer.shadowRadius = 0
-    button.accessibilityLabel = label
-    return button
   }
 
   private func pin(_ content: UIView, to parent: UIView, inset: CGFloat = 0) {
@@ -315,66 +411,125 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     let time = item.timestamp.map {
       Date(timeIntervalSince1970: $0 / 1000).formatted(.relative(presentation: .named))
     }
-    let text = String(item.text.prefix(200)).replacingOccurrences(of: "\n", with: " ")
-    let looksLikeCode = item.kind == .text && text.range(of: #"^\s*[$>#]|[{};]|^\s*(npm|git|cd|sudo) "#, options: .regularExpression) != nil
+    let text = String(item.text.prefix(200))
+      .replacingOccurrences(of: "\r\n", with: " ")
+      .replacingOccurrences(of: "\n", with: " ")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let looksLikeCode: Bool
+    if item.kind == .text, let regex = Self.codeRegex {
+      let range = NSRange(text.startIndex..<text.endIndex, in: text)
+      looksLikeCode = regex.firstMatch(in: text, options: [], range: range) != nil
+    } else {
+      looksLikeCode = false
+    }
+
     cell.title.font = looksLikeCode ? KeyboardTheme.code : KeyboardTheme.body
     cell.thumb.isHidden = true
+    cell.imagePlaceholder.isHidden = true
+
     switch item.kind {
-    case .text:
-      cell.title.text = text
-      cell.meta.text = time
-      cell.meta.isHidden = time == nil
-      cell.accessibilityHint = "插入到当前输入框"
     case .image:
-      cell.meta.isHidden = false
       cell.title.text = "图片"
-      cell.meta.text = ["点按复制，再粘贴", time].compactMap { $0 }.joined(separator: " · ")
-      if let image = thumbnail(for: item) {
+      cell.meta.text = ["点按复制后粘贴", time].compactMap { $0 }.joined(separator: " · ")
+      cell.meta.isHidden = false
+      if let image = cachedThumbnail(for: item) {
         cell.thumb.image = image
         cell.thumb.isHidden = false
+      } else {
+        cell.imagePlaceholder.isHidden = false
+        loadThumbnailAsync(for: item)
       }
-      cell.accessibilityHint = "复制图片，然后在当前输入框粘贴"
-    case .richText:
-      cell.meta.isHidden = false
+      cell.accessibilityHint = "复制图片，再在输入框粘贴"
+    case .text, .richText:
       cell.title.text = text.isEmpty ? "带格式内容" : text
-      cell.meta.text = ["带格式 · 点按复制，再粘贴", time].compactMap { $0 }.joined(separator: " · ")
-      cell.accessibilityHint = "复制带格式内容，然后在当前输入框粘贴"
+      if item.text.isEmpty {
+        cell.meta.text = ["点按复制后粘贴", time].compactMap { $0 }.joined(separator: " · ")
+        cell.meta.isHidden = false
+        cell.accessibilityHint = "复制内容，再在输入框粘贴"
+      } else {
+        let kindTag: String? = looksLikeCode ? "代码" : (item.kind == .richText ? "富文本" : nil)
+        let metaText = [kindTag, time].compactMap { $0 }.joined(separator: " · ")
+        cell.meta.text = metaText
+        cell.meta.isHidden = metaText.isEmpty
+        cell.accessibilityHint = "插入到当前输入框"
+      }
     }
     cell.accessibilityTraits.insert(.button)
     return cell
   }
 
-  // Keep the list close under the toolbar (no tall grouped-list header).
-  func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat { 4 }
-  func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? { UIView() }
-  func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat { 8 }
-  func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? { UIView() }
+  private func thumbnailKey(for item: KeyboardClipboardItem) -> String? {
+    guard let source = item.image, source.contains(",") else { return nil }
+    return item.blobHash ?? String(source.prefix(96))
+  }
 
-  /// Small preview for an image that is stored inline (data URL), cached.
-  private func thumbnail(for item: KeyboardClipboardItem) -> UIImage? {
-    guard let source = item.image, let comma = source.firstIndex(of: ",") else { return nil }
-    let key = item.blobHash ?? String(source.prefix(96))
-    if let cached = thumbnails[key] { return cached }
-    guard let data = Data(base64Encoded: String(source[source.index(after: comma)...])),
-          let image = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 120, height: 120)) else { return nil }
-    thumbnails[key] = image
-    return image
+  private func cachedThumbnail(for item: KeyboardClipboardItem) -> UIImage? {
+    guard let key = thumbnailKey(for: item) else { return nil }
+    return thumbnails.object(forKey: key as NSString)
+  }
+
+  /// Downsamples inline data-URL images off the main thread using ImageIO so
+  /// full-resolution bitmaps are never allocated inside the keyboard's tight Jetsam budget.
+  private func loadThumbnailAsync(for item: KeyboardClipboardItem) {
+    guard let source = item.image,
+          let key = thumbnailKey(for: item),
+          thumbnails.object(forKey: key as NSString) == nil,
+          !pendingThumbnailKeys.contains(key) else { return }
+
+    pendingThumbnailKeys.insert(key)
+    let task = Task.detached(priority: .utility) { () -> UIImage? in
+      guard let comma = source.firstIndex(of: ","),
+            let data = Data(base64Encoded: String(source[source.index(after: comma)...])) else {
+        return nil
+      }
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceThumbnailMaxPixelSize: 120,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceShouldCacheImmediately: true,
+      ]
+      guard let imageSource = CGImageSourceCreateWithData(data as CFData, nil),
+            let cgImage = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary) else {
+        return nil
+      }
+      return UIImage(cgImage: cgImage)
+    }
+
+    thumbnailTasks[key] = Task { [weak self] in
+      let decoded = await task.value
+      guard let self, !Task.isCancelled else { return }
+      self.pendingThumbnailKeys.remove(key)
+      self.thumbnailTasks.removeValue(forKey: key)
+      guard let decoded else { return }
+      let cost = Int(decoded.size.width * decoded.size.height * decoded.scale * decoded.scale * 4)
+      self.thumbnails.setObject(decoded, forKey: key as NSString, cost: max(cost, 1))
+      if let visible = self.table.indexPathsForVisibleRows {
+        let matching = visible.filter {
+          $0.row < self.items.count && self.thumbnailKey(for: self.items[$0.row]) == key
+        }
+        if !matching.isEmpty {
+          self.table.reloadRows(at: matching, with: .none)
+        }
+      }
+    }
   }
 
   func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
     tableView.deselectRow(at: indexPath, animated: true)
     copyTask?.cancel()
     copyTask = nil
-    copyStatus = nil
+    clearCopyStatus()
     let item = items[indexPath.row]
     guard let history = try? KeyboardHistory.read(), contains(item, in: history) else {
       showHistory(try? KeyboardHistory.read())
       return
     }
-    if item.kind == .text {
+    // A keyboard can only type a string into the field. Formatted text is
+    // inserted as its plain words; a picture still has to be pasted.
+    if item.kind != .image, !item.text.isEmpty {
       textDocumentProxy.insertText(item.text)
       feedback.success()
-      updatePanel()
+      showTemporaryStatus("已输入", color: KeyboardTheme.success, duration: 1_100_000_000)
     } else {
       copy(item, history: history)
     }
@@ -386,17 +541,16 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
   private func copy(_ item: KeyboardClipboardItem, history: KeyboardHistory) {
     guard hasFullAccess else {
-      copyStatus = "请开启完全访问"
-      updatePanel()
+      showTemporaryStatus("请开启完全访问", color: KeyboardTheme.textSecondary)
       return
     }
     let inline = item.kind == .image ? item.image : item.html
     guard inline != nil || history.connectionID != nil else {
-      copyStatus = "请开启键盘自动拉取"
-      updatePanel()
+      showTemporaryStatus("请开启键盘自动拉取", color: KeyboardTheme.textSecondary)
       return
     }
-    copyStatus = item.kind == .image ? "正在准备图片…" : "正在准备富文本…"
+    copyStatus = item.kind == .image ? "准备图片…" : "准备内容…"
+    copyStatusColor = KeyboardTheme.textSecondary
     updatePanel()
     copyTask = Task { [weak self] in
       guard let self else { return }
@@ -416,23 +570,22 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
            hasFullAccess, contains(item, in: current) {
           UIPasteboard.general.setItems([values], options: [.localOnly: true])
           feedback.success()
-          copyStatus = "已复制，请粘贴"
+          showTemporaryStatus("已复制，请粘贴", color: KeyboardTheme.accent, duration: 2_400_000_000)
           UIAccessibility.post(notification: .announcement, argument: "已复制，在输入框粘贴")
         } else {
-          copyStatus = "记录已更新 · 请重新选择"
+          showTemporaryStatus("记录已更新", color: KeyboardTheme.textSecondary)
           showHistory(try? KeyboardHistory.read())
         }
       } catch KeyboardWebDAVError.assetTooLarge {
         guard !Task.isCancelled else { return }
-        copyStatus = "内容过大 · 请在 TieZ 中查看"
         feedback.failure()
+        showTemporaryStatus("内容过大", color: KeyboardTheme.textSecondary)
       } catch {
         guard !Task.isCancelled else { return }
-        copyStatus = "复制失败 · 请重试"
         feedback.failure()
+        showTemporaryStatus("复制失败", color: KeyboardTheme.textSecondary)
       }
       copyTask = nil
-      updatePanel()
     }
   }
 }

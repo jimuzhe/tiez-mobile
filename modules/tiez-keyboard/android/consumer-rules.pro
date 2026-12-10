@@ -1,0 +1,3 @@
+-keep class com.jimuzhe.tiez.keyboard.TieZKeyboardModule { *; }
+-keep class com.jimuzhe.tiez.keyboard.TieZKeyboardService { *; }
+-keep class com.jimuzhe.tiez.keyboard.KeyboardMediaFileProvider { *; }

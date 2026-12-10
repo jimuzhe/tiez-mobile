@@ -1,6 +1,36 @@
-import mqtt from 'mqtt';
+import mqtt, { type MqttClient } from 'mqtt';
 import type { MobileSyncSettings } from './sync';
 import { parseE2eKey, sealMqttMessage } from './e2e';
+import { buildMqttUrl } from './mqttUrl';
+
+const MQTT_CONNECT_TIMEOUT_MS = 10_000;
+const MQTT_PUBLISH_TIMEOUT_MS = 12_000;
+const MQTT_IDLE_DISCONNECT_MS = 45_000;
+
+type PooledClient = {
+  key: string;
+  client: MqttClient;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+};
+
+let pooled: PooledClient | null = null;
+
+function disposePooled() {
+  if (!pooled) return;
+  const current = pooled;
+  pooled = null;
+  if (current.idleTimer) clearTimeout(current.idleTimer);
+  try {
+    current.client.end(true);
+  } catch {}
+}
+
+function scheduleIdleClose(entry: PooledClient) {
+  if (entry.idleTimer) clearTimeout(entry.idleTimer);
+  entry.idleTimer = setTimeout(() => {
+    if (pooled === entry) disposePooled();
+  }, MQTT_IDLE_DISCONNECT_MS);
+}
 
 /** The message the desktop expects; sealed when an end-to-end key is set. */
 function buildPayload(content: string, settings: MobileSyncSettings) {
@@ -9,143 +39,155 @@ function buildPayload(content: string, settings: MobileSyncSettings) {
   return keys ? sealMqttMessage(keys, message) : JSON.stringify(message);
 }
 
-export async function publishToMqtt(content: string, settings: MobileSyncSettings) {
-  const {
-    mqttServer,
-    mqttPort,
-    mqttUsername,
-    mqttPassword,
-    mqttTopic,
-    mqttProtocol,
-    mqttWsPath,
-    mqttClientId,
-  } = settings;
+function poolKey(url: string, settings: MobileSyncSettings) {
+  return `${url}|${settings.mqttUsername}|${settings.mqttPassword}|${settings.mqttClientId}`;
+}
 
-  if (!mqttServer || !mqttTopic) {
+function formatMqttError(url: string, err: Error) {
+  const isMqttProtocol = url.startsWith('mqtt');
+  let msg = err.message;
+  if (isMqttProtocol && msg.includes('stream')) {
+    msg += ' (当前环境可能不支持原生 MQTT 协议，建议尝试使用 ws:// 或 wss:// 协议)';
+  }
+  return msg;
+}
+
+async function acquireClient(settings: MobileSyncSettings): Promise<{ client: MqttClient; entry: PooledClient; url: string }> {
+  if (!settings.mqttServer.trim() || !settings.mqttTopic.trim()) {
     throw new Error('MQTT 配置不完整');
   }
 
-  // 构建连接 URL
-  // mqtt.js v5 在浏览器/RN 环境下会自动选择 websocket
-  const host = mqttServer.replace(/^(wss?:\/\/)/, '').replace(/^(mqtts?:\/\/)/, '');
-  const url = `${mqttProtocol}${host}:${mqttPort}${mqttProtocol.startsWith('ws') ? mqttWsPath : ''}`;
+  const url = buildMqttUrl(settings);
+  const key = poolKey(url, settings);
 
-  console.log(`[MQTT] Connecting to ${url}...`);
+  if (pooled && pooled.key === key && pooled.client.connected) {
+    if (pooled.idleTimer) clearTimeout(pooled.idleTimer);
+    return { client: pooled.client, entry: pooled, url };
+  }
 
-  return new Promise<void>((resolve, reject) => {
+  disposePooled();
+
+  if (__DEV__) console.log(`[MQTT] Connecting to ${url}...`);
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
     const client = mqtt.connect(url, {
-      username: mqttUsername || undefined,
-      password: mqttPassword || undefined,
-      clientId: mqttClientId || `mobile_${Math.random().toString(16).slice(2, 10)}`,
-      connectTimeout: 10000,
-      reconnectPeriod: 0, 
-      rejectUnauthorized: !settings.mqttTlsInsecure,
+      username: settings.mqttUsername || undefined,
+      password: settings.mqttPassword || undefined,
+      clientId: settings.mqttClientId || `mobile_${Math.random().toString(16).slice(2, 10)}`,
+      connectTimeout: MQTT_CONNECT_TIMEOUT_MS,
+      reconnectPeriod: 0,
     });
 
     const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
       client.end(true);
       reject(new Error(`MQTT 连接超时 (${url})`));
-    }, 12000);
+    }, MQTT_PUBLISH_TIMEOUT_MS);
 
-    client.on('connect', () => {
-      const payload = buildPayload(content, settings);
-
-      client.publish(mqttTopic, payload, { qos: 1 }, (err) => {
-        clearTimeout(timeout);
-        client.end(true);
-        if (err) reject(err);
-        else resolve();
-      });
-    });
-
-    client.on('error', (err) => {
-      const isMqttProtocol = url.startsWith('mqtt');
-      let msg = err.message;
-      if (isMqttProtocol && msg.includes('stream')) {
-        msg += ' (当前环境可能不支持原生 MQTT 协议，建议尝试使用 ws:// 或 wss:// 协议)';
-      }
-      console.error('[MQTT] Error:', msg);
+    const onError = (err: Error) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timeout);
+      const msg = formatMqttError(url, err);
+      if (__DEV__) console.error('[MQTT] Error:', msg);
       client.end(true);
-      reject(new Error(`MQTT 失败: ${msg}`));
+      reject(new Error(`MQTT 连接失败: ${msg}`));
+    };
+
+    client.once('error', onError);
+    client.once('connect', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      client.off('error', onError);
+
+      const entry: PooledClient = { key, client, idleTimer: null };
+      pooled = entry;
+      client.on('close', () => {
+        if (pooled === entry) disposePooled();
+      });
+      client.on('error', () => {
+        if (pooled === entry) disposePooled();
+      });
+      resolve({ client, entry, url });
+    });
+  });
+}
+
+function publishOne(client: MqttClient, topic: string, payload: string, url: string) {
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`MQTT 推送超时 (${url})`));
+    }, MQTT_PUBLISH_TIMEOUT_MS);
+
+    client.publish(topic, payload, { qos: 1 }, (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (err) reject(new Error(`MQTT 推送失败: ${formatMqttError(url, err)}`));
+      else resolve();
     });
   });
 }
 
 export async function publishBatchToMqtt(contents: string[], settings: MobileSyncSettings) {
-  const {
-    mqttServer,
-    mqttPort,
-    mqttUsername,
-    mqttPassword,
-    mqttTopic,
-    mqttProtocol,
-    mqttWsPath,
-    mqttClientId,
-  } = settings;
-
-  if (!mqttServer || !mqttTopic) {
-    throw new Error('MQTT 配置不完整');
+  if (contents.length === 0) return;
+  const { client, entry, url } = await acquireClient(settings);
+  try {
+    for (const content of contents) {
+      const payload = buildPayload(content, settings);
+      await publishOne(client, settings.mqttTopic.trim(), payload, url);
+    }
+    scheduleIdleClose(entry);
+  } catch (error) {
+    disposePooled();
+    throw error;
   }
+}
 
-  const host = mqttServer.replace(/^(wss?:\/\/)/, '').replace(/^(mqtts?:\/\/)/, '');
-  const url = `${mqttProtocol}${host}:${mqttPort}${mqttProtocol.startsWith('ws') ? mqttWsPath : ''}`;
+export async function publishToMqtt(content: string, settings: MobileSyncSettings) {
+  return publishBatchToMqtt([content], settings);
+}
 
-  console.log(`[MQTT Batch] Connecting to ${url}...`);
-
+/** Tests broker reachability & authentication using the provided draft settings. */
+export async function testMqttConnection(settings: MobileSyncSettings): Promise<void> {
+  if (!settings.mqttServer.trim()) {
+    throw new Error('请先填写 MQTT 服务器地址');
+  }
+  const url = buildMqttUrl(settings);
   return new Promise<void>((resolve, reject) => {
+    let settled = false;
     const client = mqtt.connect(url, {
-      username: mqttUsername || undefined,
-      password: mqttPassword || undefined,
-      clientId: mqttClientId || `mobile_batch_${Math.random().toString(16).slice(2, 10)}`,
-      connectTimeout: 12000,
+      username: settings.mqttUsername || undefined,
+      password: settings.mqttPassword || undefined,
+      clientId: `${settings.mqttClientId || 'tiez_mobile'}_test_${Math.random().toString(16).slice(2, 6)}`,
+      connectTimeout: 8000,
       reconnectPeriod: 0,
-      rejectUnauthorized: !settings.mqttTlsInsecure,
     });
-
-    const timeout = setTimeout(() => {
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
       client.end(true);
-      reject(new Error(`MQTT 批量推送超时 (${url})`));
-    }, 12000);
-
-    let sentCount = 0;
-
-    client.on('connect', () => {
-      const sendNext = () => {
-        if (sentCount >= contents.length) {
-          clearTimeout(timeout);
-          client.end(true);
-          resolve();
-          return;
-        }
-
-        const payload = buildPayload(contents[sentCount], settings);
-
-        client.publish(mqttTopic, payload, { qos: 1 }, (err) => {
-          if (err) {
-            clearTimeout(timeout);
-            client.end(true);
-            reject(err);
-            return;
-          }
-          sentCount++;
-          sendNext();
-        });
-      };
-
-      sendNext();
+      reject(new Error(`连接超时 (${url})`));
+    }, 9000);
+    client.once('connect', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      client.end(true);
+      resolve();
     });
-
-    client.on('error', (err) => {
-      const isMqttProtocol = url.startsWith('mqtt');
-      let msg = err.message;
-      if (isMqttProtocol && msg.includes('stream')) {
-        msg += ' (当前环境可能不支持原生 MQTT 协议，建议尝试使用 ws:// 或 wss:// 协议)';
-      }
-      console.error('[MQTT Batch] Error:', msg);
-      clearTimeout(timeout);
+    client.once('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       client.end(true);
-      reject(new Error(`MQTT 批量推送失败: ${msg} (${url})`));
+      reject(new Error(formatMqttError(url, err)));
     });
   });
 }

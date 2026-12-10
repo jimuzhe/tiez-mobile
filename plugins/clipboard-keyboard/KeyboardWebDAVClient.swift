@@ -159,9 +159,10 @@ struct KeyboardWebDAVClient {
       }
       if text.utf16.count > KeyboardHistory.textLimit { text = "" }
       if html != nil || htmlHash != nil {
-        items.append(KeyboardClipboardItem(kind: .richText, text: text, html: html, blobHash: htmlHash))
+        items.append(KeyboardClipboardItem(kind: .richText, text: text, html: html, blobHash: htmlHash,
+                                          timestamp: Double(item.timestamp)))
       } else if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, seenText.insert(text).inserted {
-        items.append(KeyboardClipboardItem(text: text))
+        items.append(KeyboardClipboardItem(text: text, timestamp: Double(item.timestamp)))
       }
     }
     return KeyboardRemoteCache(revision: history.revision, connectionID: connectionID,
@@ -201,6 +202,12 @@ struct KeyboardWebDAVClient {
     }
     let end = head.latest_op_seq ?? 0
     guard sequence >= 0 else { throw KeyboardWebDAVError.incompleteSync }
+    // Bound ops replay to the latest 64 batches so an uncompacted desktop never
+    // exhausts the keyboard's 10s deadline; newest items live in the tail ops.
+    let maxOpsToReplay: Int64 = 64
+    if end - sequence > maxOpsToReplay {
+      sequence = end - maxOpsToReplay
+    }
     while sequence < end {
       let lastInWindow = sequence + min(4, end - sequence)
       try await withThrowingTaskGroup(of: (Int64, [KeyboardWebDAVItem]).self) { group in

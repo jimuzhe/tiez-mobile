@@ -18,7 +18,7 @@ export default function SyncStatusLine({ status, onPress }: { status: SyncStatus
     dot = colors.success;
     label = '已同步';
   } else if (status.state === 'syncing') {
-    label = '正在同步';
+    label = status.lastSyncedAt ? '正在刷新' : '正在同步';
   } else if (status.state === 'error') {
     dot = colors.danger;
     label = '同步失败';

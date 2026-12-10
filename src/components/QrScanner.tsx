@@ -41,7 +41,9 @@ export default function QrScanner({ title, hint, bullets, active, onScan, onClos
   const [feedback, setFeedback] = useState<Feedback>(null);
   const askedRef = useRef(false);
   const busyRef = useRef(false);
+  const mountedRef = useRef(true);
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unlockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // First time: the system prompt, once.
   useEffect(() => {
@@ -50,26 +52,38 @@ export default function QrScanner({ title, hint, bullets, active, onScan, onClos
     void requestPermission();
   }, [active, permission, requestPermission]);
 
-  useEffect(() => () => {
-    if (clearTimer.current) clearTimeout(clearTimer.current);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (clearTimer.current) clearTimeout(clearTimer.current);
+      if (unlockTimer.current) clearTimeout(unlockTimer.current);
+    };
   }, []);
 
   const handle = async (data: string) => {
     if (busyRef.current) return;
     busyRef.current = true;
     if (clearTimer.current) clearTimeout(clearTimer.current);
+    if (unlockTimer.current) clearTimeout(unlockTimer.current);
     setFeedback({ kind: 'working' });
     try {
       await onScan(String(data ?? '').trim());
       triggerHaptic('success');
-      setFeedback(null);
+      if (mountedRef.current) setFeedback(null);
     } catch (error) {
       triggerHaptic('error');
-      setFeedback({ kind: 'error', message: error instanceof Error ? error.message : '这个二维码无法识别' });
-      clearTimer.current = setTimeout(() => setFeedback(null), 2500);
+      if (mountedRef.current) {
+        setFeedback({ kind: 'error', message: error instanceof Error ? error.message : '这个二维码无法识别' });
+        clearTimer.current = setTimeout(() => {
+          if (mountedRef.current) setFeedback(null);
+        }, 2500);
+      }
     } finally {
       // A short pause so the same code isn't read again straight away.
-      setTimeout(() => { busyRef.current = false; }, 1200);
+      unlockTimer.current = setTimeout(() => {
+        busyRef.current = false;
+      }, 1200);
     }
   };
 

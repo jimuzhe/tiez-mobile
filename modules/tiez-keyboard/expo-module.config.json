@@ -1,6 +1,9 @@
 {
-  "platforms": ["apple"],
+  "platforms": ["apple", "android"],
   "apple": {
     "modules": ["TieZKeyboardModule"]
+  },
+  "android": {
+    "modules": ["com.jimuzhe.tiez.keyboard.TieZKeyboardModule"]
   }
 }

@@ -1,10 +1,25 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useHaptics } from '../../context/HapticContext';
+import { parseE2eKey } from '../../lib/e2e';
 import { useSettings } from './SettingsModel';
 import { Field, FormBlock, Group, Note, PrimaryButton, SettingsPage } from './ui';
 
-/** 端到端加密: the shared key, shown only to phones that already have one. */
+/** 端到端加密: local draft for the shared key, committed independently. */
 export default function EncryptionSettings() {
+  const { triggerHaptic } = useHaptics();
   const s = useSettings();
-  const key = s.syncSettings?.e2eKey ?? '';
+  const [key, setKey] = useState(s.syncSettings?.e2eKey ?? '');
+
+  useEffect(() => {
+    setKey(s.syncSettings?.e2eKey ?? '');
+  }, [s.syncSettings?.e2eKey]);
+
+  const fingerprint = useMemo(() => parseE2eKey(key)?.fingerprint ?? null, [key]);
+
+  const save = async () => {
+    triggerHaptic();
+    await s.savePatch({ e2eKey: key.trim() }, { alertTitle: '已保存', alertMessage: '端到端加密设置已经更新' });
+  };
 
   return (
     <SettingsPage>
@@ -13,13 +28,13 @@ export default function EncryptionSettings() {
           <Field
             label="密钥"
             value={key}
-            onChangeText={(text) => void s.updateField('e2eKey', text.trim())}
+            onChangeText={(text) => setKey(text.trim())}
             placeholder="留空表示不加密"
             secureTextEntry
           />
-          {!!key && !s.e2eFingerprint ? <Note tone="danger">这不是有效的密钥。</Note> : null}
-          {s.e2eFingerprint ? <Note>密钥指纹 {s.e2eFingerprint}，应和电脑端「端到端加密」里显示的一致。</Note> : null}
-          <PrimaryButton label={s.isSaving ? '保存中…' : '保存加密设置'} busy={s.isSaving} onPress={() => void s.saveAll()} />
+          {!!key && !fingerprint ? <Note tone="danger">这不是有效的密钥。</Note> : null}
+          {fingerprint ? <Note>密钥指纹 {fingerprint}，应和电脑端「端到端加密」里显示的一致。</Note> : null}
+          <PrimaryButton label={s.isSaving ? '保存中…' : '保存加密设置'} busy={s.isSaving} onPress={() => void save()} />
         </FormBlock>
       </Group>
     </SettingsPage>

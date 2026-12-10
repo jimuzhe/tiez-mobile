@@ -3,6 +3,7 @@
 // byte: "TZL1" || nonce || AES-256-GCM ciphertext || tag, AAD
 // "tiez-lan-v1/<kind>".
 import { gcm } from '@noble/ciphers/aes';
+import { decodeBase64Bytes } from './base64.ts';
 
 export type LanKind = 'poll' | 'text' | 'upload' | 'ws' | `download/${number}/${0 | 1}`;
 
@@ -17,21 +18,8 @@ const aad = (kind: string) => utf8(`tiez-lan-v1/${kind}`);
 export function parseLanKey(text: string | null | undefined): Uint8Array | null {
   const value = (text || '').trim();
   if (!/^[A-Za-z0-9_-]{43}$/.test(value)) return null;
-  const b64 = value.replace(/-/g, '+').replace(/_/g, '/') + '=';
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  const out: number[] = [];
-  let buffer = 0;
-  let bits = 0;
-  for (const ch of b64) {
-    if (ch === '=') break;
-    buffer = (buffer << 6) | alphabet.indexOf(ch);
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out.push((buffer >> bits) & 0xff);
-    }
-  }
-  return out.length === 32 ? Uint8Array.from(out) : null;
+  const decoded = decodeBase64Bytes(value);
+  return decoded && decoded.length === 32 ? decoded : null;
 }
 
 export function sealLanWithNonce(key: Uint8Array, kind: string, plain: Uint8Array, nonce: Uint8Array) {

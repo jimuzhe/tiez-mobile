@@ -61,6 +61,13 @@ function buildUpdateUrl(currentVersion: string): string | null {
   return url.toString();
 }
 
+function isAllowedAppStoreUrl(parsedUrl: URL) {
+  if (parsedUrl.protocol === 'itms-apps:') return true;
+  if (parsedUrl.protocol !== 'https:') return false;
+  const host = parsedUrl.hostname.toLowerCase();
+  return host === 'apps.apple.com' || host === 'itunes.apple.com';
+}
+
 function parseReleaseInfo(payload: unknown): ReleaseInfo {
   if (!payload || typeof payload !== 'object') {
     throw new Error('更新服务器返回了无效数据');
@@ -74,12 +81,17 @@ function parseReleaseInfo(payload: unknown): ReleaseInfo {
   }
 
   const parsedUrl = new URL(downloadUrl);
-  if (parsedUrl.protocol !== 'https:') {
+  const target = typeof data.target === 'string' ? data.target : getUpdateTarget()?.target || Platform.OS;
+  if (target === 'ios-app-store') {
+    if (!isAllowedAppStoreUrl(parsedUrl)) {
+      throw new Error('App Store 更新地址无效');
+    }
+  } else if (parsedUrl.protocol !== 'https:') {
     throw new Error('更新下载地址不是 HTTPS');
   }
 
   return {
-    target: typeof data.target === 'string' ? data.target : getUpdateTarget()?.target || Platform.OS,
+    target,
     channel: data.channel === 'beta' ? 'beta' : RELEASE_CHANNEL,
     version,
     notes: typeof data.notes === 'string' ? data.notes : '',

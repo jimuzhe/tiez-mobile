@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { FontSize, monospace, Radius, Space } from '../../theme/tokens';
-import { formatRelativeTime } from '../../lib/sync';
+import { useRelativeTime } from '../RelativeTime';
 import { displayText, isImageUri, sourceLabel, uniqueTags, type HomeRecord } from '../../lib/records';
 
 type Props = {
@@ -18,6 +18,7 @@ type Props = {
 /** One row of an inset grouped list: content, then "来源 · 时间 · #标签". */
 function RecordRow({ record, isFirst, isLast, activeTag, onPress, onLongPress, onTagPress }: Props) {
   const { colors } = useTheme();
+  const relativeTime = useRelativeTime(record.timestamp);
   const showThumb = record.kind === 'image' && isImageUri(record.content);
   const tags = uniqueTags(record.tags);
 
@@ -48,7 +49,7 @@ function RecordRow({ record, isFirst, isLast, activeTag, onPress, onLongPress, o
               {displayText(record)}
             </Text>
             <Text style={[styles.meta, { color: colors.mutedText }]} numberOfLines={1}>
-              {sourceLabel(record.source_app)} · {formatRelativeTime(record.timestamp)}
+              {sourceLabel(record.source_app)} · {relativeTime}
               {tags.map((tag) => (
                 <Text
                   key={tag}

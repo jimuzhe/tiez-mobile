@@ -1,8 +1,9 @@
-import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
-import { FontSize, monospace, Radius } from '../theme/tokens';
+import { DISABLED_OPACITY, FontSize, monospace, Radius } from '../theme/tokens';
 import { formatRelativeTime } from '../lib/sync';
 import { isImageUri, RECORD_FILTERS, sourceLabel, uniqueTags } from '../lib/records';
 import { copyRecordContent, RecordActionError, saveRecordImage } from '../lib/recordActions';
@@ -19,12 +20,24 @@ type Props = NativeStackScreenProps<RootStackParamList, 'RecordDetail'>;
 export default function RecordDetailSheet({ navigation, route }: Props) {
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
-  const record = route.params.record;
+  const [busyAction, setBusyAction] = useState<'copy' | 'save' | null>(null);
+  const record = route.params?.record;
+
+  if (!record) {
+    return (
+      <View style={[styles.emptyFallback, { backgroundColor: colors.panel }]}>
+        <Text style={[styles.body, { color: colors.secondaryText }]}>记录不存在或已关闭</Text>
+      </View>
+    );
+  }
+
   const kindLabel = RECORD_FILTERS.find((f) => f.key === record.kind)?.label ?? '';
   const hasImage = record.kind === 'image' && isImageUri(record.content);
   const tags = uniqueTags(record.tags);
 
   const copy = async () => {
+    if (busyAction) return;
+    setBusyAction('copy');
     try {
       if (!(await copyRecordContent(record))) {
         Alert.alert('暂不可复制', '这张图片还没有同步完整。');
@@ -35,10 +48,14 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
       emitToast('已复制');
     } catch (error) {
       Alert.alert('复制失败', error instanceof Error ? error.message : '复制失败');
+    } finally {
+      setBusyAction(null);
     }
   };
 
   const save = async () => {
+    if (busyAction) return;
+    setBusyAction('save');
     try {
       await saveRecordImage(record);
       triggerHaptic('success');
@@ -47,6 +64,8 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
     } catch (error) {
       if (error instanceof RecordActionError) Alert.alert(error.title, error.message);
       else Alert.alert('保存失败', error instanceof Error ? error.message : '保存图片失败');
+    } finally {
+      setBusyAction(null);
     }
   };
 
@@ -76,19 +95,37 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
         {record.kind === 'image' ? (
           <Pressable
             onPress={() => void save()}
+            disabled={busyAction !== null}
             accessibilityRole="button"
             android_ripple={{ color: colors.fill }}
-            style={({ pressed }) => [styles.button, { backgroundColor: colors.fill }, pressed && Platform.OS === 'ios' && styles.pressed]}
+            style={({ pressed }) => [
+              styles.button,
+              { backgroundColor: colors.fill, opacity: busyAction !== null ? DISABLED_OPACITY : 1 },
+              pressed && Platform.OS === 'ios' && styles.pressed,
+            ]}
           >
-            <Text style={[styles.buttonText, { color: colors.text }]}>保存到相册</Text>
+            {busyAction === 'save' ? (
+              <ActivityIndicator size="small" color={colors.text} />
+            ) : (
+              <Text style={[styles.buttonText, { color: colors.text }]}>保存到相册</Text>
+            )}
           </Pressable>
         ) : null}
         <Pressable
           onPress={() => void copy()}
+          disabled={busyAction !== null}
           accessibilityRole="button"
-          style={({ pressed }) => [styles.button, { backgroundColor: colors.accent }, pressed && Platform.OS === 'ios' && styles.pressed]}
+          style={({ pressed }) => [
+            styles.button,
+            { backgroundColor: colors.accent, opacity: busyAction !== null ? DISABLED_OPACITY : 1 },
+            pressed && Platform.OS === 'ios' && styles.pressed,
+          ]}
         >
-          <Text style={[styles.buttonText, styles.primaryText, { color: colors.onAccent }]}>复制</Text>
+          {busyAction === 'copy' ? (
+            <ActivityIndicator size="small" color={colors.onAccent} />
+          ) : (
+            <Text style={[styles.buttonText, styles.primaryText, { color: colors.onAccent }]}>复制</Text>
+          )}
         </Pressable>
       </View>
     </ScrollView>
@@ -96,6 +133,7 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
 }
 
 const styles = StyleSheet.create({
+  emptyFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   container: { paddingHorizontal: 20, paddingTop: 28, paddingBottom: 32 },
   meta: { fontSize: FontSize.min, marginBottom: 10 },
   contentInner: { paddingBottom: 12 },

@@ -16,34 +16,28 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.jimuzhe.tiez",
+      "buildNumber": "17",
       "entitlements": {
         "com.apple.security.application-groups": ["group.com.jimuzhe.tiez.keyboard"]
       },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
+        "LSApplicationQueriesSchemes": ["mqqapi"],
         "UIApplicationShortcutItems": [
           {
+            "UIApplicationShortcutItemType": "sync",
+            "UIApplicationShortcutItemTitle": "立即同步",
+            "UIApplicationShortcutItemIconType": "UIApplicationShortcutIconTypeUpdate",
+            "UIApplicationShortcutItemUserInfo": {
+              "url": "tiez://sync-now"
+            }
+          },
+          {
             "UIApplicationShortcutItemType": "scanner",
-            "UIApplicationShortcutItemTitle": "文件传输",
-            "UIApplicationShortcutItemIconType": "UIApplicationShortcutIconTypeCaptureVideo",
-            "UIApplicationShortcutItemUserInfo": {
-              "url": "tiez://scanner"
-            }
-          },
-          {
-            "UIApplicationShortcutItemType": "pull",
-            "UIApplicationShortcutItemTitle": "获取 PC 内容",
-            "UIApplicationShortcutItemIconType": "UIApplicationShortcutIconTypeCloudDownload",
-            "UIApplicationShortcutItemUserInfo": {
-              "url": "tiez://sync-pull"
-            }
-          },
-          {
-            "UIApplicationShortcutItemType": "push",
-            "UIApplicationShortcutItemTitle": "同步到 PC",
+            "UIApplicationShortcutItemTitle": "互传",
             "UIApplicationShortcutItemIconType": "UIApplicationShortcutIconTypeShare",
             "UIApplicationShortcutItemUserInfo": {
-              "url": "tiez://sync-push"
+              "url": "tiez://scanner"
             }
           }
         ]
@@ -95,7 +89,21 @@
           }
         }
       ],
-      "expo-secure-store",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "允许 TieZ 访问相册以选择和发送图片。",
+          "savePhotosPermission": "允许 TieZ 将图片保存到系统相册。",
+          "isAccessMediaLocationEnabled": false,
+          "granularPermissions": ["photo", "video"]
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       "expo-font"
     ],
     "extra": {

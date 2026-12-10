@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import Foundation
+import UIKit
 
 public final class TieZKeyboardModule: Module {
   public func definition() -> ModuleDefinition {
@@ -15,9 +16,27 @@ public final class TieZKeyboardModule: Module {
       return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) == nil ? "unavailable" : "ok"
     }
 
+    // Reading changeCount and hasStrings never triggers the iOS 16+ system paste banner.
+    AsyncFunction("getPasteboardState") { () -> [String: Any] in
+      let pasteboard = UIPasteboard.general
+      return [
+        "changeCount": pasteboard.changeCount,
+        "hasStrings": pasteboard.hasStrings,
+      ]
+    }
+
     AsyncFunction("isHistoryEnabled") { () -> Bool in
       guard let file = try? KeyboardHistory.fileURL() else { return false }
       return FileManager.default.fileExists(atPath: file.path)
+    }
+
+    /// Same items the keyboard shows: prefer a matching `remote.json` pull,
+    /// otherwise the published `history.json` snapshot.
+    AsyncFunction("readClipboardHistory") { () -> String in
+      guard let history = try? KeyboardHistory.read() else { return "[]" }
+      let items = Self.effectiveClipboardItems(for: history)
+      let data = try JSONEncoder().encode(items)
+      return String(data: data, encoding: .utf8) ?? "[]"
     }
 
     AsyncFunction("writeHistory") { (items: [String]) in
@@ -59,5 +78,28 @@ public final class TieZKeyboardModule: Module {
       try KeyboardHistory.write(updated)
       try KeyboardHistory.remove("remote.json")
     }
+  }
+
+  private static func effectiveClipboardItems(for history: KeyboardHistory) -> [KeyboardClipboardItem] {
+    if let remote = try? readRemoteCache(), remote.matches(history) {
+      return remote.items
+    }
+    return history.items
+  }
+
+  private static func readRemoteCache() throws -> KeyboardRemoteSnapshot {
+    let data = try Data(contentsOf: KeyboardHistory.fileURL("remote.json"))
+    return try JSONDecoder().decode(KeyboardRemoteSnapshot.self, from: data)
+  }
+}
+
+/// Minimal decode of the keyboard extension's `remote.json` pull cache.
+private struct KeyboardRemoteSnapshot: Decodable {
+  let revision: UUID?
+  let connectionID: UUID
+  let items: [KeyboardClipboardItem]
+
+  func matches(_ history: KeyboardHistory) -> Bool {
+    revision == history.revision && connectionID == history.connectionID
   }
 }

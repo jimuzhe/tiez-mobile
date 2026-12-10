@@ -1,8 +1,8 @@
-// State and actions shared by the settings pages. Moved here unchanged from
-// the old single settings screen so the main list and its sub-pages edit the
-// same values.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Alert, Linking } from 'react-native';
+// Authoritative persisted state and actions shared by the settings pages.
+// Form sub-pages keep their own local drafts and commit patches via `savePatch`,
+// so leaving a sub-page without saving never leaves dirty state behind.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Alert, AppState, Linking, Platform } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect } from '@react-navigation/native';
 import { useHaptics } from '../../context/HapticContext';
@@ -20,11 +20,15 @@ import {
 import { applyConfigQrToSettings, parseTiezConfigQr } from '../../lib/configQr';
 import { parseE2eKey } from '../../lib/e2e';
 import {
+  isAndroidKeyboardAdded,
+  isAndroidKeyboardAutoSwitchBackEnabled,
   isKeyboardAutoRefreshEnabled,
   isKeyboardClipboardEnabled,
   KEYBOARD_APP_GROUP,
   keyboardAppGroupStatus,
   keyboardClipboardAvailable,
+  openAndroidKeyboardSettings,
+  setAndroidKeyboardAutoSwitchBack,
   setKeyboardClipboardEnabled,
 } from '../../lib/keyboardClipboard';
 import { checkUpdate } from '../../lib/updateChecker';
@@ -34,13 +38,18 @@ export type ConfigScanKind = 'mqtt' | 'webdav';
 function useSettingsState() {
   const { triggerHaptic } = useHaptics();
   const [syncSettings, setSyncSettings] = useState<MobileSyncSettings | null>(null);
+  const syncSettingsRef = useRef<MobileSyncSettings | null>(null);
+  syncSettingsRef.current = syncSettings;
+
   const [isSaving, setIsSaving] = useState(false);
   // Encryption is not offered to new setups; a phone that already has a key
-  // still sees it, so it can be turned off.
+  // (or imports one via desktop QR) sees it so it can be inspected or turned off.
   const [hasSavedE2eKey, setHasSavedE2eKey] = useState(false);
   const [cacheSizeLabel, setCacheSizeLabel] = useState('0 B');
   const [keyboardHistoryEnabled, setKeyboardHistoryEnabled] = useState<boolean | null>(null);
   const [keyboardAutoRefresh, setKeyboardAutoRefreshState] = useState(false);
+  const [androidKeyboardAdded, setAndroidKeyboardAdded] = useState<boolean | null>(null);
+  const [keyboardAutoSwitchBack, setKeyboardAutoSwitchBackState] = useState(true);
   const [isTogglingKeyboard, setIsTogglingKeyboard] = useState(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
 
@@ -50,20 +59,54 @@ function useSettingsState() {
     setCacheSizeLabel(formatCacheSize(await getLocalSyncCacheSize()));
   }, []);
 
+  const refreshAndroidKeyboardStatus = useCallback(async () => {
+    if (Platform.OS !== 'android' || !keyboardClipboardAvailable) return;
+    setAndroidKeyboardAdded(await isAndroidKeyboardAdded());
+  }, []);
+
   useEffect(() => {
+    let cancelled = false;
     loadMobileSyncSettings().then((settings) => {
+      if (cancelled) return;
       setSyncSettings(settings);
       setHasSavedE2eKey(!!settings.e2eKey);
-    });
+    }).catch(() => {});
     refreshCacheSize().catch(() => {});
     if (keyboardClipboardAvailable) {
-      isKeyboardClipboardEnabled().then(setKeyboardHistoryEnabled).catch(() => setKeyboardHistoryEnabled(false));
-      isKeyboardAutoRefreshEnabled().then(setKeyboardAutoRefreshState).catch(() => {});
+      isKeyboardClipboardEnabled()
+        .then((v) => { if (!cancelled) setKeyboardHistoryEnabled(v); })
+        .catch(() => { if (!cancelled) setKeyboardHistoryEnabled(false); });
+      isKeyboardAutoRefreshEnabled()
+        .then((v) => { if (!cancelled) setKeyboardAutoRefreshState(v); })
+        .catch(() => {});
+      if (Platform.OS === 'android') {
+        isAndroidKeyboardAdded()
+          .then((v) => { if (!cancelled) setAndroidKeyboardAdded(v); })
+          .catch(() => {});
+        isAndroidKeyboardAutoSwitchBackEnabled()
+          .then((v) => { if (!cancelled) setKeyboardAutoSwitchBackState(v); })
+          .catch(() => {});
+      }
     }
+    return () => {
+      cancelled = true;
+    };
   }, [refreshCacheSize]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !keyboardClipboardAvailable) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        refreshAndroidKeyboardStatus().catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [refreshAndroidKeyboardStatus]);
 
   const persist = useCallback(async (next: MobileSyncSettings) => {
     setSyncSettings(next);
+    syncSettingsRef.current = next;
+    if (next.e2eKey.trim()) setHasSavedE2eKey(true);
     setIsSaving(true);
     try {
       await saveMobileSyncSettings(next);
@@ -75,53 +118,58 @@ function useSettingsState() {
     }
   }, []);
 
-  const updateField = useCallback(async (
-    field: keyof MobileSyncSettings,
-    value: any,
+  /** Persists a partial settings patch atomically against the latest saved settings. */
+  const savePatch = useCallback(async (
+    patch: Partial<MobileSyncSettings>,
+    options: { alertTitle?: string; alertMessage?: string } = {},
+  ) => {
+    const current = syncSettingsRef.current ?? await loadMobileSyncSettings();
+    const next: MobileSyncSettings = { ...current, ...patch };
+    if (patch.e2eKey !== undefined && next.e2eKey.trim() && !parseE2eKey(next.e2eKey)) {
+      Alert.alert('密钥无效', '端到端加密密钥不正确，请重新扫码或从电脑端复制。');
+      return false;
+    }
+    await persist(next);
+    if (options.alertTitle) {
+      Alert.alert(options.alertTitle, options.alertMessage);
+    }
+    return true;
+  }, [persist]);
+
+  const updateField = useCallback(async <K extends keyof MobileSyncSettings>(
+    field: K,
+    value: MobileSyncSettings[K],
     options?: { persist?: boolean },
   ) => {
-    if (!syncSettings) return;
-    const next = { ...syncSettings, [field]: value };
-    // Switching protocol fills in that protocol's usual port.
-    if (field === 'mqttProtocol') {
-      const portFor: Record<string, string> = { 'ws://': '8083', 'wss://': '8084', 'mqtt://': '1883', 'mqtts://': '8883' };
-      const common = [...Object.values(portFor), '80', '443'];
-      if (!syncSettings.mqttPort || common.includes(syncSettings.mqttPort)) next.mqttPort = portFor[value as string];
+    const current = syncSettingsRef.current;
+    if (!current) return;
+    const next: MobileSyncSettings = { ...current, [field]: value };
+    if (options?.persist) {
+      await persist(next);
+    } else {
+      setSyncSettings(next);
     }
-    setSyncSettings(next);
-    if (options?.persist) await persist(next);
-  }, [persist, syncSettings]);
-
-  const saveAll = useCallback(async () => {
-    if (!syncSettings) return;
-    triggerHaptic();
-    if (syncSettings.e2eKey.trim() && !parseE2eKey(syncSettings.e2eKey)) {
-      Alert.alert('密钥无效', '端到端加密密钥不正确，请重新扫码或从电脑端复制。');
-      return;
-    }
-    await persist(syncSettings);
-    Alert.alert('已保存', '同步配置已经更新');
-  }, [persist, syncSettings, triggerHaptic]);
+  }, [persist]);
 
   /** Applies a scanned desktop config QR; throws with a message to show. */
   const applyConfigQr = useCallback(async (kind: ConfigScanKind, data: string) => {
-    if (!syncSettings) return;
+    const current = syncSettingsRef.current ?? await loadMobileSyncSettings();
     const parsed = parseTiezConfigQr(data);
     if (parsed.kind !== kind) {
       throw new Error(kind === 'mqtt' ? '这是 WebDAV 配置二维码，请到 WebDAV 配置里扫码' : '这是 MQTT 配置二维码，请到 MQTT 配置里扫码');
     }
-    const { next, warnings } = applyConfigQrToSettings(syncSettings, parsed);
+    const { next, warnings } = applyConfigQrToSettings(current, parsed);
     await persist(next);
     const warningText = warnings.length > 0 ? `\n\n注意：${warnings.join(' ')}` : '';
     Alert.alert('导入成功', `${kind === 'mqtt' ? 'MQTT' : 'WebDAV'} 配置已填入并保存。${warningText}`);
-  }, [persist, syncSettings, triggerHaptic]);
+  }, [persist]);
 
   const clearCache = useCallback(() => {
     Alert.alert(
       '清理本地缓存',
       keyboardClipboardAvailable
-        ? '会清空手机端的 WebDAV 缓存和键盘历史，并保留同步配置。'
-        : '会清空手机端已缓存的 WebDAV 拉取记录、增量游标和本地索引，并保留你的同步配置。',
+        ? '会清空手机端的 WebDAV 缓存、本地媒体缓存和键盘历史，并保留同步配置。'
+        : '会清空手机端已缓存的 WebDAV 拉取记录、增量游标和本地媒体缓存，并保留你的同步配置。',
       [
         { text: '取消', style: 'cancel' },
         {
@@ -142,29 +190,46 @@ function useSettingsState() {
     );
   }, [refreshCacheSize, triggerHaptic]);
 
-  const toggleKeyboardHistory = useCallback(async (enabled: boolean) => {
+  const toggleKeyboardHistory = useCallback(async (enabled: boolean): Promise<boolean> => {
     setIsTogglingKeyboard(true);
     try {
       await setKeyboardClipboardEnabled(enabled);
       setKeyboardHistoryEnabled(enabled);
       if (!enabled) setKeyboardAutoRefreshState(false);
+      return true;
     } catch (error) {
-      const groupStatus = await keyboardAppGroupStatus();
-      if (groupStatus !== 'ok') {
-        // The usual cause on sideloaded builds: signing dropped or renamed
-        // the App Group, so the app and keyboard have no shared folder.
+      const groupStatus = Platform.OS === 'ios' ? await keyboardAppGroupStatus() : 'ok';
+      if (Platform.OS === 'ios' && groupStatus !== 'ok') {
         Alert.alert(
           '无法开启键盘历史',
           `这个安装包的签名里没有 App Group「${KEYBOARD_APP_GROUP}」，TieZ 和键盘无法共享记录。` +
-            '请用包含这个 App Group 的签名重新安装（TieZ 和 TieZ 剪贴板键盘都需要）。',
+            '请用包含这个 App Group 的签名重新安装（TieZ 和「剪贴板」键盘都需要）。',
         );
       } else {
         Alert.alert('键盘历史设置失败', error instanceof Error && error.message ? error.message : '请重新打开 TieZ 后再试一次。');
       }
+      return false;
     } finally {
       setIsTogglingKeyboard(false);
     }
   }, []);
+
+  const toggleKeyboardAutoSwitchBack = useCallback(async (enabled: boolean) => {
+    triggerHaptic();
+    setKeyboardAutoSwitchBackState(enabled);
+    try {
+      await setAndroidKeyboardAutoSwitchBack(enabled);
+    } catch {
+      setKeyboardAutoSwitchBackState(!enabled);
+    }
+  }, [triggerHaptic]);
+
+  const openSystemKeyboardSettings = useCallback(() => {
+    triggerHaptic();
+    openAndroidKeyboardSettings().catch(() => {
+      Alert.alert('无法打开系统设置', '请手动前往系统「语言与输入法」开启「TieZ 剪贴板」。');
+    });
+  }, [triggerHaptic]);
 
   const toggleKeyboardAutoRefresh = useCallback(async (enabled: boolean) => {
     setIsTogglingKeyboard(true);
@@ -221,7 +286,7 @@ function useSettingsState() {
     return parts.length ? `${parts.join(' + ')} · 已设置` : '未设置';
   }, [syncSettings]);
 
-  return {
+  return useMemo(() => ({
     syncSettings,
     isSaving,
     hasSavedE2eKey,
@@ -230,19 +295,50 @@ function useSettingsState() {
     refreshCacheSize,
     keyboardHistoryEnabled,
     keyboardAutoRefresh,
+    androidKeyboardAdded,
+    keyboardAutoSwitchBack,
+    refreshAndroidKeyboardStatus,
+    openSystemKeyboardSettings,
     isTogglingKeyboard,
     isCheckingUpdate,
     cloudSyncSummary,
     persist,
+    savePatch,
     updateField,
-    saveAll,
     applyConfigQr,
     clearCache,
     toggleKeyboardHistory,
     toggleKeyboardAutoRefresh,
+    toggleKeyboardAutoSwitchBack,
     runCheckUpdate,
     openFeedback,
-  };
+  }), [
+    syncSettings,
+    isSaving,
+    hasSavedE2eKey,
+    e2eFingerprint,
+    cacheSizeLabel,
+    refreshCacheSize,
+    keyboardHistoryEnabled,
+    keyboardAutoRefresh,
+    androidKeyboardAdded,
+    keyboardAutoSwitchBack,
+    refreshAndroidKeyboardStatus,
+    openSystemKeyboardSettings,
+    isTogglingKeyboard,
+    isCheckingUpdate,
+    cloudSyncSummary,
+    persist,
+    savePatch,
+    updateField,
+    applyConfigQr,
+    clearCache,
+    toggleKeyboardHistory,
+    toggleKeyboardAutoRefresh,
+    toggleKeyboardAutoSwitchBack,
+    runCheckUpdate,
+    openFeedback,
+  ]);
 }
 
 type SettingsModel = ReturnType<typeof useSettingsState>;
@@ -261,8 +357,9 @@ export function useSettings() {
 
 /** Re-reads the cache size whenever a settings page comes into view. */
 export function useRefreshCacheSizeOnFocus() {
-  const { refreshCacheSize } = useSettings();
+  const { refreshCacheSize, refreshAndroidKeyboardStatus } = useSettings();
   useFocusEffect(useCallback(() => {
     refreshCacheSize().catch(() => {});
-  }, [refreshCacheSize]));
+    refreshAndroidKeyboardStatus().catch(() => {});
+  }, [refreshCacheSize, refreshAndroidKeyboardStatus]));
 }

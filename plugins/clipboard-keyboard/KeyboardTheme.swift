@@ -1,31 +1,24 @@
 import UIKit
 
-/// Colour roles and sizes from the app's design language (DESIGN-LANGUAGE §2–4).
+/// Minimal, transparent palette that lets the native iOS keyboard backdrop
+/// show through untouched in Light, Dark, and Liquid Glass appearances.
 enum KeyboardTheme {
-  private static func dynamic(_ light: UInt32, _ dark: UInt32, alpha: CGFloat = 1) -> UIColor {
-    UIColor { trait in
-      let hex = trait.userInterfaceStyle == .dark ? dark : light
-      return UIColor(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
-                     blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
-    }
+  static let textPrimary = UIColor.label
+  static let textSecondary = UIColor.secondaryLabel
+  static let textMuted = UIColor.tertiaryLabel
+  static let accent = UIColor.systemBlue
+  static let success = UIColor.systemGreen
+
+  static let fill = UIColor {
+    $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.10) : UIColor(white: 0, alpha: 0.06)
+  }
+  static let line = UIColor {
+    $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 0, alpha: 0.10)
   }
 
-  static let window = dynamic(0xf6f6f6, 0x1e1e1e)
-  static let panel = dynamic(0xffffff, 0x282828)
-  static let textPrimary = dynamic(0x1d1d1f, 0xf2f2f7)
-  static let textSecondary = dynamic(0x636368, 0xaeaeb2)
-  static let textMuted = dynamic(0x6f6f73, 0x8e8e93)
-  static let line = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 0, alpha: 0.08) }
-  static let fill = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 0, alpha: 0.05) }
-  /// Keys sit on the window colour like the system keyboard's keys.
-  static let key = dynamic(0xffffff, 0x3a3a3c)
-  static let keyPressed = dynamic(0xd1d1d6, 0x2a2a2c)
-
-  static let listRadius: CGFloat = 12
-  static let keyRadius: CGFloat = 8
-  static let body = UIFont.systemFont(ofSize: 16)
-  static let meta = UIFont.systemFont(ofSize: 13)
-  static let code = UIFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+  static let body = UIFont.systemFont(ofSize: 15, weight: .regular)
+  static let meta = UIFont.systemFont(ofSize: 12, weight: .regular)
+  static let code = UIFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
 }
 
 /// Keyboard click sound: the input view must opt in for
@@ -62,74 +55,188 @@ final class KeyboardFeedback {
   }
 }
 
-/// One record: content on up to two lines, then one muted meta line;
-/// an image shows as a thumbnail on the right. Same as the app's 记录 rows.
-final class HistoryCell: UITableViewCell {
-  static let id = "history"
-  let title = UILabel()
-  let meta = UILabel()
-  let thumb = UIImageView()
+/// Clean icon-only toolbar button with no background fill.
+final class IconKeyButton: UIButton {
+  private let symbolName: String
+  private let symbolSize: CGFloat
+  private var isLoading = false
 
-  override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-    super.init(style: style, reuseIdentifier: reuseIdentifier)
-    backgroundColor = KeyboardTheme.panel
-    let pressed = UIView()
-    pressed.backgroundColor = KeyboardTheme.fill
-    selectedBackgroundView = pressed
+  init(symbol: String, pointSize: CGFloat = 17, accessibility: String) {
+    symbolName = symbol
+    symbolSize = pointSize
+    super.init(frame: .zero)
+    applyConfiguration()
+    configurationUpdateHandler = { button in
+      button.alpha = button.isHighlighted ? 0.35 : 1
+    }
+    backgroundColor = .clear
+    isOpaque = false
+    accessibilityLabel = accessibility
+  }
 
-    title.numberOfLines = 2
-    title.textColor = KeyboardTheme.textPrimary
-    meta.font = KeyboardTheme.meta
-    meta.textColor = KeyboardTheme.textMuted
-    thumb.contentMode = .scaleAspectFill
-    thumb.clipsToBounds = true
-    thumb.layer.cornerRadius = 6
-    thumb.backgroundColor = KeyboardTheme.fill
+  func setLoading(_ loading: Bool) {
+    guard isLoading != loading else { return }
+    isLoading = loading
+    isUserInteractionEnabled = !loading
+    applyConfiguration()
+  }
 
-    let text = UIStackView(arrangedSubviews: [title, meta])
-    text.axis = .vertical
-    text.spacing = 3
-    let row = UIStackView(arrangedSubviews: [text, thumb])
-    row.alignment = .center
-    row.spacing = 12
-    row.translatesAutoresizingMaskIntoConstraints = false
-    contentView.addSubview(row)
-    NSLayoutConstraint.activate([
-      row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
-      row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10),
-      row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
-      row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      thumb.widthAnchor.constraint(equalToConstant: 40),
-      thumb.heightAnchor.constraint(equalToConstant: 40),
-    ])
+  private func applyConfiguration() {
+    var config = UIButton.Configuration.plain()
+    config.baseForegroundColor = KeyboardTheme.textPrimary
+    config.background.backgroundColor = .clear
+    config.contentInsets = .zero
+    // Mutating `configuration?.showsActivityIndicator` in place does nothing;
+    // reassign a full configuration so the spinner actually appears.
+    config.showsActivityIndicator = isLoading
+    config.image = isLoading
+      ? nil
+      : UIImage(
+        systemName: symbolName,
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular)
+      )
+    configuration = config
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 }
 
-/// Empty, offline and Full Access states: a short title and one line of help.
+/// Transparent clipboard row sitting directly over the system keyboard backdrop.
+final class HistoryCell: UITableViewCell {
+  static let id = "history"
+  let title = UILabel()
+  let meta = UILabel()
+  let thumb = UIImageView()
+  let imagePlaceholder = UIView()
+
+  override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+    super.init(style: style, reuseIdentifier: reuseIdentifier)
+    selectionStyle = .none
+    backgroundColor = .clear
+    isOpaque = false
+    contentView.backgroundColor = .clear
+    contentView.isOpaque = false
+    paint(.clear)
+
+    layoutMargins = .zero
+    preservesSuperviewLayoutMargins = false
+    contentView.layoutMargins = .zero
+    contentView.preservesSuperviewLayoutMargins = false
+
+    title.numberOfLines = 2
+    title.lineBreakMode = .byTruncatingTail
+    title.textColor = KeyboardTheme.textPrimary
+    title.font = KeyboardTheme.body
+
+    meta.font = KeyboardTheme.meta
+    meta.textColor = KeyboardTheme.textSecondary
+    meta.lineBreakMode = .byTruncatingTail
+
+    thumb.contentMode = .scaleAspectFill
+    thumb.clipsToBounds = true
+    thumb.layer.cornerRadius = 6
+    thumb.layer.cornerCurve = .continuous
+    thumb.backgroundColor = KeyboardTheme.fill
+    thumb.translatesAutoresizingMaskIntoConstraints = false
+
+    imagePlaceholder.backgroundColor = KeyboardTheme.fill
+    imagePlaceholder.layer.cornerRadius = 6
+    imagePlaceholder.layer.cornerCurve = .continuous
+    imagePlaceholder.translatesAutoresizingMaskIntoConstraints = false
+    let photoIcon = UIImageView(
+      image: UIImage(systemName: "photo", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular))
+    )
+    photoIcon.tintColor = KeyboardTheme.textSecondary
+    photoIcon.translatesAutoresizingMaskIntoConstraints = false
+    imagePlaceholder.addSubview(photoIcon)
+    NSLayoutConstraint.activate([
+      photoIcon.centerXAnchor.constraint(equalTo: imagePlaceholder.centerXAnchor),
+      photoIcon.centerYAnchor.constraint(equalTo: imagePlaceholder.centerYAnchor),
+      imagePlaceholder.widthAnchor.constraint(equalToConstant: 38),
+      imagePlaceholder.heightAnchor.constraint(equalToConstant: 38),
+    ])
+    imagePlaceholder.isHidden = true
+
+    let textStack = UIStackView(arrangedSubviews: [title, meta])
+    textStack.axis = .vertical
+    textStack.spacing = 3
+
+    let row = UIStackView(arrangedSubviews: [textStack, thumb, imagePlaceholder])
+    row.axis = .horizontal
+    row.alignment = .center
+    row.spacing = 12
+    row.translatesAutoresizingMaskIntoConstraints = false
+    contentView.addSubview(row)
+
+    NSLayoutConstraint.activate([
+      row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 9),
+      row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -9),
+      row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+      row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+      thumb.widthAnchor.constraint(equalToConstant: 40),
+      thumb.heightAnchor.constraint(equalToConstant: 40),
+    ])
+  }
+
+  override func setHighlighted(_ highlighted: Bool, animated: Bool) {
+    super.setHighlighted(highlighted, animated: animated)
+    paint(highlighted ? KeyboardTheme.fill : .clear)
+  }
+
+  override func setSelected(_ selected: Bool, animated: Bool) {
+    super.setSelected(selected, animated: animated)
+    paint(selected ? KeyboardTheme.fill : .clear)
+  }
+
+  private func paint(_ color: UIColor) {
+    if color == .clear {
+      backgroundConfiguration = .clear()
+    } else {
+      var background = UIBackgroundConfiguration.listPlainCell()
+      background.backgroundColor = color
+      background.backgroundInsets = .zero
+      background.cornerRadius = 0
+      backgroundConfiguration = background
+    }
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+}
+
+/// Empty, offline and Full Access states over the native keyboard backdrop.
 final class KeyboardMessageView: UIView {
+  private let iconView = UIImageView()
   let title = UILabel()
   let detail = UILabel()
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    title.font = .systemFont(ofSize: 16, weight: .semibold)
+    backgroundColor = .clear
+    isOpaque = false
+
+    iconView.tintColor = KeyboardTheme.textSecondary
+    iconView.contentMode = .scaleAspectFit
+
+    title.font = .systemFont(ofSize: 15, weight: .semibold)
     title.textColor = KeyboardTheme.textPrimary
-    detail.font = KeyboardTheme.meta
+    detail.font = .systemFont(ofSize: 12.5, weight: .regular)
     detail.textColor = KeyboardTheme.textSecondary
     for label in [title, detail] {
       label.textAlignment = .center
       label.numberOfLines = 0
       label.adjustsFontForContentSizeCategory = true
     }
-    let stack = UIStackView(arrangedSubviews: [title, detail])
+
+    let stack = UIStackView(arrangedSubviews: [iconView, title, detail])
     stack.axis = .vertical
+    stack.alignment = .center
     stack.spacing = 6
+    stack.setCustomSpacing(8, after: iconView)
     stack.translatesAutoresizingMaskIntoConstraints = false
     addSubview(stack)
+
     NSLayoutConstraint.activate([
-      stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+      stack.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -4),
       stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 28),
       stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -28),
     ])
@@ -137,7 +244,11 @@ final class KeyboardMessageView: UIView {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-  func show(_ title: String, _ detail: String) {
+  func show(_ title: String, _ detail: String, symbol: String = "doc.on.clipboard") {
+    iconView.image = UIImage(
+      systemName: symbol,
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
+    )
     self.title.text = title
     self.detail.text = detail
     accessibilityLabel = "\(title)。\(detail)"

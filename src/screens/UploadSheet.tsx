@@ -19,6 +19,7 @@ import { DISABLED_OPACITY, FontSize, Radius } from '../theme/tokens';
 import { isMqttConfigured, isWebDavConfigured, loadMobileSyncSettings, type MobileSyncSettings, type PushStrategy } from '../lib/sync';
 import { loadStoredTransferConnection } from '../lib/transferConnection';
 import { uploadTexts } from '../lib/upload';
+import { emitToast } from '../components/Toast';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Upload'>;
@@ -40,16 +41,26 @@ export default function UploadSheet({ navigation, route }: Props) {
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     void loadMobileSyncSettings().then((s) => {
+      if (cancelled) return;
       setSettings(s);
       setStrategy(s.pushStrategy);
     });
     void loadStoredTransferConnection()
-      .then((raw) => setLanConnected(Boolean(raw?.trim())))
-      .catch(() => setLanConnected(false));
+      .then((raw) => {
+        if (!cancelled) setLanConnected(Boolean(raw?.trim()));
+      })
+      .catch(() => {
+        if (!cancelled) setLanConnected(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const canSend = text.trim().length > 0 && !sending;
+  const hasCloudRoute = settings ? (isWebDavConfigured(settings) || isMqttConfigured(settings)) : true;
+  const canSend = text.trim().length > 0 && !sending && (hasCloudRoute || lanConnected);
   const routeLabel = strategy ? `${STRATEGY_LABEL[strategy]}${lanConnected ? ' + 电脑' : ''}` : '—';
 
   const send = async () => {
@@ -59,6 +70,7 @@ export default function UploadSheet({ navigation, route }: Props) {
       await uploadTexts([text.trim()], { strategy: strategy ?? undefined });
       triggerHaptic('success');
       navigation.goBack();
+      emitToast('已上传');
     } catch (error) {
       Alert.alert('上传失败', error instanceof Error ? error.message : '上传失败');
     } finally {

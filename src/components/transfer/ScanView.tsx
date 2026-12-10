@@ -42,7 +42,7 @@ export default function ScanView({ bottomInset, onScanned, staleDeviceLabel, ret
       <View style={styles.cardRow}>
         <View style={styles.cardBody}>
           <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={1}>{staleDeviceLabel}</Text>
-          <Text style={[styles.cardText, { color: colors.secondaryText }]}>上次连接 · 需要重新扫码</Text>
+          <Text style={[styles.cardText, { color: colors.secondaryText }]}>连不上时可重试，或扫新码</Text>
         </View>
         <Pressable onPress={onRetry} disabled={retrying} hitSlop={8} accessibilityRole="button" style={styles.retry}>
           {retrying ? (

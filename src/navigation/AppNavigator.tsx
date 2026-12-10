@@ -1,5 +1,13 @@
-import { Platform } from 'react-native';
-import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
+import { useEffect, useMemo } from 'react';
+import { Linking, Platform } from 'react-native';
+import {
+  createNavigationContainerRef,
+  DarkTheme,
+  DefaultTheme,
+  LinkingOptions,
+  NavigationContainer,
+  type NavigatorScreenParams,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createNativeBottomTabNavigator } from '@bottom-tabs/react-navigation';
 import { StatusBar } from 'expo-status-bar';
@@ -9,29 +17,45 @@ import UploadSheet from '../screens/UploadSheet';
 import RecordDetailSheet from '../screens/RecordDetailSheet';
 import type { HomeRecord } from '../lib/records';
 import ScannerScreen from '../screens/ScannerScreen';
-import SettingsStack from '../screens/settings/SettingsStack';
+import SettingsStack, { type SettingsStackParamList } from '../screens/settings/SettingsStack';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
 import { useDarkTabBar } from '../lib/tabBarChrome';
 import { setRecordSearch } from '../lib/recordSearch';
 import { HAS_LIQUID_GLASS } from '../components/FloatingSurface';
+import {
+  consumeInitialDeepLinkUrl,
+  emitDeepLinkAction,
+  parseDeepLinkAction,
+} from '../lib/deepLinkActions';
+
+export type HomeStackParamList = {
+  Records: undefined;
+};
+
+export type TabParamList = {
+  Home: NavigatorScreenParams<HomeStackParamList> | undefined;
+  Scanner: undefined;
+  Settings: NavigatorScreenParams<SettingsStackParamList> | undefined;
+};
 
 export type RootStackParamList = {
-  Tabs: undefined;
+  Tabs: NavigatorScreenParams<TabParamList> | undefined;
   /** `text` prefills the box (from the "刚复制" bar); empty from ＋. */
   Upload: { text?: string } | undefined;
   RecordDetail: { record: HomeRecord };
 };
 
 const RootStack = createNativeStackNavigator<RootStackParamList>();
-const HomeStack = createNativeStackNavigator();
-const Tab = createNativeBottomTabNavigator();
+const HomeStack = createNativeStackNavigator<HomeStackParamList>();
+const Tab = createNativeBottomTabNavigator<TabParamList>();
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 // iOS uses SF Symbols so the system styles them (Liquid Glass on iOS 26+,
 // the classic bar before). Android gets Material icons in a Material bar.
 const TAB_ICONS = {
   Home: { sf: 'doc.on.clipboard.fill', android: require('../../assets/tabs/records.png') },
-  Scanner: { sf: 'arrow.left.arrow.right.circle.fill', android: require('../../assets/tabs/transfer.png') },
+  Scanner: { sf: 'paperplane.fill', android: require('../../assets/tabs/transfer.png') },
   Settings: { sf: 'gearshape.fill', android: require('../../assets/tabs/settings.png') },
 } as const;
 
@@ -43,7 +67,7 @@ function tabIcon(name: keyof typeof TAB_ICONS) {
 // Before iOS 26 the search field is drawn on the page colour, where the
 // system fill is too faint; give it the stronger fill. iOS 26+ draws its own
 // glass field.
-const CLASSIC_IOS = Platform.OS === 'ios' && !HAS_LIQUID_GLASS;
+export const CLASSIC_IOS = Platform.OS === 'ios' && !HAS_LIQUID_GLASS;
 
 function HomeStackScreen() {
   const { colors, isDark } = useTheme();
@@ -98,14 +122,20 @@ function Tabs() {
   const { colors, isDark } = useTheme();
   const darkChrome = useDarkTabBar() && !HAS_LIQUID_GLASS;
   const { triggerHaptic } = useHaptics();
+  // Liquid Glass already samples what's behind it once Appearance matches the
+  // app theme. Classic iOS / Android need an explicit bar colour or they stay
+  // stuck on the system light material.
+  const tabBarBackground = darkChrome
+    ? '#000000'
+    : HAS_LIQUID_GLASS
+      ? undefined
+      : colors.tabBarBackground;
   return (
     <Tab.Navigator
       tabBarActiveTintColor={darkChrome ? '#0a84ff' : colors.accent}
-      tabBarInactiveTintColor={darkChrome ? '#aeaeb2' : Platform.OS === 'android' ? colors.secondaryText : colors.text}
-      // Over the camera the classic iOS bar (and Android's) would be a light
-      // band; make it one solid dark surface with the camera instead.
+      tabBarInactiveTintColor={darkChrome ? '#aeaeb2' : colors.secondaryText}
       translucent={darkChrome ? false : undefined}
-      tabBarStyle={darkChrome ? { backgroundColor: '#000000' } : Platform.OS === 'android' ? { backgroundColor: colors.panel } : undefined}
+      tabBarStyle={tabBarBackground ? { backgroundColor: tabBarBackground } : undefined}
       activeIndicatorColor={Platform.OS === 'android' ? (isDark ? 'rgba(10,132,255,0.24)' : 'rgba(0,122,255,0.14)') : undefined}
       screenListeners={{ tabPress: () => triggerHaptic('light') }}
     >
@@ -116,10 +146,52 @@ function Tabs() {
   );
 }
 
+// Keyboard globe / paperplane, home-screen shortcuts, Android tile.
+const linking: LinkingOptions<RootStackParamList> = {
+  prefixes: ['tiez://', 'com.jimuzhe.tiez://'],
+  config: {
+    screens: {
+      Tabs: {
+        screens: {
+          Home: {
+            screens: {
+              Records: '',
+            },
+          },
+          Scanner: 'scanner',
+          Settings: 'settings',
+        },
+      },
+      Upload: 'upload',
+    },
+  },
+};
+
 export default function AppNavigator() {
   const { colors, isDark } = useTheme();
+  const { triggerHaptic } = useHaptics();
 
-  const navigationTheme = {
+  useEffect(() => {
+    const dispatchAction = (action: 'sync') => {
+      triggerHaptic();
+      if (navigationRef.isReady()) {
+        navigationRef.navigate('Tabs', { screen: 'Home', params: { screen: 'Records' } });
+      }
+      emitDeepLinkAction(action);
+    };
+
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      const action = parseDeepLinkAction(url);
+      if (action) dispatchAction(action);
+    });
+    void Linking.getInitialURL().then((url) => {
+      const action = consumeInitialDeepLinkUrl(url);
+      if (action) dispatchAction(action);
+    });
+    return () => sub.remove();
+  }, [triggerHaptic]);
+
+  const navigationTheme = useMemo(() => ({
     ...(isDark ? DarkTheme : DefaultTheme),
     colors: {
       ...(isDark ? DarkTheme.colors : DefaultTheme.colors),
@@ -129,10 +201,10 @@ export default function AppNavigator() {
       border: colors.line,
       primary: colors.accent,
     },
-  };
+  }), [colors, isDark]);
 
   return (
-    <NavigationContainer theme={navigationTheme}>
+    <NavigationContainer ref={navigationRef} linking={linking} theme={navigationTheme}>
       <StatusBar style={isDark ? 'light' : 'dark'} translucent />
       <RootStack.Navigator screenOptions={{ headerShown: false }}>
         <RootStack.Screen name="Tabs" component={Tabs} />

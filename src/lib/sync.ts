@@ -4,7 +4,7 @@ import {
   loadStoredTransferConnection,
   parseTransferConnection,
 } from './transferConnection';
-import { sendTransferText } from './transferApi';
+import { clearTransferMediaCache, sendTransferText } from './transferApi';
 import {
   clearKeyboardClipboardDuring,
   keyboardClipboardAvailable,
@@ -13,12 +13,47 @@ import {
   MAX_KEYBOARD_HISTORY_ITEMS,
   MAX_KEYBOARD_TEXT_LENGTH,
   publishKeyboardClipboard,
+  readKeyboardClipboardHistory,
   setKeyboardAutoRefreshConnection,
   startKeyboardClipboardRefresh,
   type KeyboardClipboardItem,
 } from './keyboardClipboard';
+import { decodeBase64Bytes } from './base64';
+import {
+  clearManagedDiskCaches,
+  getCachedImageBlobUri,
+  getManagedDiskCacheBytes,
+  readCachedTextBlob,
+  readImageFileAsDataUrl,
+  writeCachedImageBlob,
+  writeCachedTextBlob,
+} from './blobCache';
+import {
+  buildWebDavPaths,
+  DEFAULT_WEBDAV_BASE_PATH,
+  deleteWebDavFile,
+  ensureWebDavDirectories,
+  fetchWebDavBlob,
+  fetchWebDavJson,
+  invalidateEnsuredWebDavSpaces,
+  listWebDavCollection,
+  logWebDavDebug,
+  normalizeWebDavBasePath,
+  parseSnapshotIds,
+  parseWebDavOpRefs,
+  putWebDavJson,
+  reportE2eMismatch,
+  resetE2eMismatchFlag,
+  setE2eMismatchListener,
+  testWebDavConnection,
+  webDavOpsFilename,
+  type WebDavOpRef,
+  type WebDavPaths,
+} from './webdavClient';
+import { publishBatchToMqtt, publishToMqtt, testMqttConnection } from './mqtt_client';
 
-export type RecentLimit = number;
+export { setE2eMismatchListener, testWebDavConnection, testMqttConnection };
+
 export type PushStrategy = 'mqtt' | 'webdav';
 export type MqttProtocol = 'ws://' | 'wss://';
 
@@ -40,11 +75,7 @@ export type MobileSyncSettings = {
   e2eKey: string;
   autoPushOnLaunch: boolean;
   pushStrategy: PushStrategy;
-  recentLimit: RecentLimit;
 };
-
-import { publishToMqtt, publishBatchToMqtt } from './mqtt_client';
-import { type E2eKind, isSealed, openBox, parseE2eKey, seal } from './e2e';
 
 export type SyncedEntry = {
   id: string;
@@ -60,12 +91,6 @@ export type SyncedEntry = {
   pinned_order?: number;
   /** Copied with formatting on the desktop (content_type is reported as text). */
   is_rich_text?: boolean;
-};
-
-export type WebDavDisplayRecord = {
-  tags: string[];
-  entriesByTag: Record<string, SyncedEntry[]>;
-  recentEntries: SyncedEntry[];
 };
 
 export type LocalClipboardEntry = {
@@ -117,17 +142,9 @@ type WebDavSyncHead = {
   devices: Record<string, WebDavDeviceHead>;
 };
 
-type WebDavOpRef = {
-  device_id: string;
-  seq: number;
-};
-
-type WebDavPaths = {
-  devicesPath: string;
-  settingsPath: string;
-  opsPath: string;
-  headPath: string;
-  blobsPath: string;
+type SnapshotCursorEntry = {
+  snapshotUpdatedAt: number;
+  snapshotOpSeq: number;
 };
 
 export const STORAGE_KEYS = {
@@ -147,18 +164,19 @@ export const STORAGE_KEYS = {
   e2eKey: 'mobile.e2e_key',
   autoPushOnLaunch: 'mobile.auto_push_on_launch',
   pushStrategy: 'mobile.push_strategy',
-  recentLimit: 'mobile.home_recent_limit',
   pushHistory: 'mobile.push_clipboard_history',
   webdavDeviceId: 'mobile.cloud_sync_webdav_device_id',
   webdavLocalSeq: 'mobile.cloud_sync_webdav_local_seq',
   webdavOpCursorMap: 'mobile.cloud_sync_webdav_op_cursor_map',
+  webdavSnapshotCursorMap: 'mobile.cloud_sync_webdav_snapshot_cursor_map',
   webdavLocalIndex: 'mobile.cloud_sync_webdav_local_index',
   webdavLocalItems: 'mobile.cloud_sync_webdav_local_items',
   webdavPulledItems: 'mobile.cloud_sync_webdav_pulled_items',
 } as const;
 
-const LOCAL_SYNC_CACHE_KEYS = [
+const CACHE_KEY_PREFIXES = [
   STORAGE_KEYS.webdavOpCursorMap,
+  STORAGE_KEYS.webdavSnapshotCursorMap,
   STORAGE_KEYS.webdavLocalIndex,
   STORAGE_KEYS.webdavLocalItems,
   STORAGE_KEYS.webdavPulledItems,
@@ -168,7 +186,7 @@ const DEFAULT_SETTINGS: MobileSyncSettings = {
   webdavUrl: '',
   webdavUsername: '',
   webdavPassword: '',
-  webdavBasePath: 'tiez-sync',
+  webdavBasePath: DEFAULT_WEBDAV_BASE_PATH,
   mqttServer: '',
   mqttPort: '443',
   mqttUsername: '',
@@ -181,20 +199,14 @@ const DEFAULT_SETTINGS: MobileSyncSettings = {
   e2eKey: '',
   autoPushOnLaunch: false,
   pushStrategy: 'mqtt',
-  recentLimit: 10,
 };
 
 const MAX_LOCAL_SYNC_ITEMS = 200;
 const MAX_REMOTE_SYNC_ITEMS = 400;
-const WEBDAV_HEAD_FILENAME = 'head.json';
-const WEBDAV_DEBUG_LOG = __DEV__;
-const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8" ?>
-<d:propfind xmlns:d="DAV:">
-  <d:prop>
-    <d:getlastmodified />
-  </d:prop>
-</d:propfind>`;
-const base64Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
+const BLOB_CONCURRENCY = 4;
+const OPS_CONCURRENCY = 4;
+const LAN_PUSH_TIMEOUT_MS = 2500;
+
 const SENSITIVE_SETTING_KEYS = [
   STORAGE_KEYS.webdavUsername,
   STORAGE_KEYS.webdavPassword,
@@ -202,6 +214,41 @@ const SENSITIVE_SETTING_KEYS = [
   STORAGE_KEYS.mqttPassword,
   STORAGE_KEYS.e2eKey,
 ] as const;
+
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder();
+
+// Serialize local WebDAV pushes so rapid uploads never reuse the same op seq.
+let webdavPushChain: Promise<void> = Promise.resolve();
+
+function enqueueWebDavPush<T>(task: () => Promise<T>): Promise<T> {
+  const next = webdavPushChain.then(task);
+  webdavPushChain = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+
+  const runWorker = async () => {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= items.length) return;
+      results[idx] = await worker(items[idx], idx);
+    }
+  };
+
+  const workers = Array.from({ length: Math.min(limit, items.length) }, () => runWorker());
+  await Promise.all(workers);
+  return results;
+}
 
 async function isSecureStoreAvailable() {
   try {
@@ -234,7 +281,7 @@ async function loadSensitiveSetting(key: (typeof SENSITIVE_SETTING_KEYS)[number]
 
 async function saveSensitiveSetting(
   key: (typeof SENSITIVE_SETTING_KEYS)[number],
-  value: string
+  value: string,
 ) {
   if (!(await isSecureStoreAvailable())) {
     await AsyncStorage.setItem(key, value);
@@ -266,7 +313,7 @@ export function formatCacheSize(bytes: number) {
 }
 
 export function getWebDavSyncSpaceKey(
-  settings?: Pick<MobileSyncSettings, 'webdavUrl' | 'webdavUsername' | 'webdavBasePath'> | null
+  settings?: Pick<MobileSyncSettings, 'webdavUrl' | 'webdavUsername' | 'webdavBasePath'> | null,
 ): string {
   if (!settings) return 'default';
   const url = (settings.webdavUrl || '').trim().toLowerCase().replace(/\/+$/, '');
@@ -276,7 +323,7 @@ export function getWebDavSyncSpaceKey(
 
   let hash = 0;
   const raw = `${url}::${username}::${basePath}`;
-  for (let i = 0; i < raw.length; i++) {
+  for (let i = 0; i < raw.length; i += 1) {
     hash = ((hash << 5) - hash) + raw.charCodeAt(i);
     hash |= 0;
   }
@@ -284,122 +331,57 @@ export function getWebDavSyncSpaceKey(
   return `${safePrefix}_${(hash >>> 0).toString(36)}`;
 }
 
+/** Full WebDAV source fingerprint (including password & E2E key) to detect any config change. */
+export function getWebDavAccountFingerprint(
+  settings: Pick<MobileSyncSettings, 'webdavUrl' | 'webdavUsername' | 'webdavPassword' | 'webdavBasePath' | 'e2eKey'>,
+): string {
+  return [
+    settings.webdavUrl.trim().replace(/\/+$/, ''),
+    settings.webdavUsername.trim(),
+    settings.webdavPassword,
+    normalizeWebDavBasePath(settings.webdavBasePath),
+    settings.e2eKey.trim(),
+  ].join('\u0000');
+}
+
 function getScopedStorageKey(baseKey: string, spaceKey: string): string {
   return `${baseKey}.${spaceKey}`;
 }
 
-export async function getLocalSyncCacheSize(settings?: MobileSyncSettings) {
-  const currentSettings = settings || await loadMobileSyncSettings().catch(() => null);
-  const spaceKey = getWebDavSyncSpaceKey(currentSettings);
-  const scopedKeys = [
-    getScopedStorageKey(STORAGE_KEYS.webdavOpCursorMap, spaceKey),
-    getScopedStorageKey(STORAGE_KEYS.webdavLocalIndex, spaceKey),
-    getScopedStorageKey(STORAGE_KEYS.webdavLocalItems, spaceKey),
-    getScopedStorageKey(STORAGE_KEYS.webdavPulledItems, spaceKey),
-  ];
-  const allKeys = Array.from(new Set([...LOCAL_SYNC_CACHE_KEYS, ...scopedKeys]));
-  const pairs = await AsyncStorage.multiGet(allKeys);
-  return pairs.reduce((total, [, value]) => total + estimateStorageBytes(value), 0);
-}
-
-export async function clearLocalSyncCache(settings?: MobileSyncSettings) {
-  const currentSettings = settings || await loadMobileSyncSettings().catch(() => null);
-  const spaceKey = getWebDavSyncSpaceKey(currentSettings);
-  const scopedKeys = [
-    getScopedStorageKey(STORAGE_KEYS.webdavOpCursorMap, spaceKey),
-    getScopedStorageKey(STORAGE_KEYS.webdavLocalIndex, spaceKey),
-    getScopedStorageKey(STORAGE_KEYS.webdavLocalItems, spaceKey),
-    getScopedStorageKey(STORAGE_KEYS.webdavPulledItems, spaceKey),
-  ];
-  await clearKeyboardClipboardDuring(() => AsyncStorage.multiRemove([...LOCAL_SYNC_CACHE_KEYS, ...scopedKeys]));
-}
-
-function truncateLogText(value: string, limit = 240) {
-  if (value.length <= limit) return value;
-  return `${value.slice(0, limit)}...`;
-}
-
-function logWebDavDebug(message: string, extra?: Record<string, unknown>) {
-  if (!WEBDAV_DEBUG_LOG) return;
-  if (extra) {
-    console.log(`[WebDAV] ${message}`, extra);
-  } else {
-    console.log(`[WebDAV] ${message}`);
+async function listAllCacheStorageKeys(): Promise<string[]> {
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    return keys.filter((key) =>
+      CACHE_KEY_PREFIXES.some((prefix) => key === prefix || key.startsWith(`${prefix}.`)),
+    );
+  } catch {
+    return [...CACHE_KEY_PREFIXES];
   }
 }
 
-function encodeBase64(input: string) {
-  let output = '';
-  let i = 0;
+export async function getLocalSyncCacheSize(_settings?: MobileSyncSettings) {
+  const [cacheKeys, diskBytes] = await Promise.all([
+    listAllCacheStorageKeys(),
+    getManagedDiskCacheBytes(),
+  ]);
+  let storageBytes = 0;
+  if (cacheKeys.length > 0) {
+    const pairs = await AsyncStorage.multiGet(cacheKeys).catch(() => []);
+    storageBytes = pairs.reduce((total, [, value]) => total + estimateStorageBytes(value), 0);
+  }
+  return storageBytes + diskBytes;
+}
 
-  while (i < input.length) {
-    const chr1 = input.charCodeAt(i++);
-    const chr2 = input.charCodeAt(i++);
-    const chr3 = input.charCodeAt(i++);
-
-    const enc1 = chr1 >> 2;
-    const enc2 = ((chr1 & 3) << 4) | (chr2 >> 4);
-    let enc3 = ((chr2 & 15) << 2) | (chr3 >> 6);
-    let enc4 = chr3 & 63;
-
-    if (Number.isNaN(chr2)) {
-      enc3 = 64;
-      enc4 = 64;
-    } else if (Number.isNaN(chr3)) {
-      enc4 = 64;
+export async function clearLocalSyncCache(_settings?: MobileSyncSettings) {
+  const cacheKeys = await listAllCacheStorageKeys();
+  await clearKeyboardClipboardDuring(async () => {
+    if (cacheKeys.length > 0) {
+      await AsyncStorage.multiRemove(cacheKeys);
     }
-
-    output +=
-      base64Chars.charAt(enc1) +
-      base64Chars.charAt(enc2) +
-      base64Chars.charAt(enc3) +
-      base64Chars.charAt(enc4);
-  }
-
-  return output;
-}
-
-function normalizeWebDavBasePath(raw: string) {
-  return raw.trim().replace(/^\/+|\/+$/g, '');
-}
-
-function encodeRelativePath(relativePath: string) {
-  return relativePath
-    .split('/')
-    .filter(Boolean)
-    .map((part) => encodeURIComponent(part))
-    .join('/');
-}
-
-function joinWebDavUrl(baseUrl: string, relativePath: string) {
-  const trimmedBase = baseUrl.trim().replace(/\/+$/g, '');
-  const encodedPath = encodeRelativePath(relativePath);
-  return encodedPath ? `${trimmedBase}/${encodedPath}` : trimmedBase;
-}
-
-function buildAuthHeaders(settings: MobileSyncSettings, extra?: Record<string, string>) {
-  const headers: Record<string, string> = {
-    ...extra,
-  };
-
-  if (settings.webdavUsername.trim()) {
-    headers.Authorization = `Basic ${encodeBase64(
-      `${settings.webdavUsername.trim()}:${settings.webdavPassword.trim()}`
-    )}`;
-  }
-
-  return headers;
-}
-
-function buildWebDavPaths(settings: MobileSyncSettings): WebDavPaths {
-  const base = normalizeWebDavBasePath(settings.webdavBasePath);
-  return {
-    devicesPath: base ? `${base}/devices` : 'devices',
-    settingsPath: base ? `${base}/settings` : 'settings',
-    opsPath: base ? `${base}/ops` : 'ops',
-    headPath: base ? `${base}/${WEBDAV_HEAD_FILENAME}` : WEBDAV_HEAD_FILENAME,
-    blobsPath: base ? `${base}/blobs` : 'blobs',
-  };
+    await clearManagedDiskCaches();
+    clearTransferMediaCache();
+    invalidateEnsuredWebDavSpaces();
+  });
 }
 
 function hashString(input: string) {
@@ -409,26 +391,6 @@ function hashString(input: string) {
     hash = Math.imul(hash, 16777619);
   }
   return Math.abs(hash >>> 0);
-}
-
-function decodeBase64Bytes(value: string) {
-  const clean = value.replace(/\s+/g, '').replace(/=+$/g, '');
-  const bytes: number[] = [];
-  let buffer = 0;
-  let bits = 0;
-
-  for (const character of clean) {
-    const index = base64Chars.indexOf(character);
-    if (index < 0 || index >= 64) continue;
-    buffer = (buffer << 6) | index;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes.push((buffer >> bits) & 0xff);
-    }
-  }
-
-  return Uint8Array.from(bytes);
 }
 
 function hashBytes(bytes: Uint8Array) {
@@ -445,15 +407,19 @@ function computeSyncContentHash(contentType: string, content: string) {
     const trimmed = content.trim();
     const commaIndex = trimmed.indexOf(',');
     if (trimmed.startsWith('data:') && commaIndex >= 0) {
-      return hashBytes(decodeBase64Bytes(trimmed.slice(commaIndex + 1)));
+      const decoded = decodeBase64Bytes(trimmed.slice(commaIndex + 1));
+      if (decoded) return hashBytes(decoded);
     }
   }
   const normalized = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  return hashBytes(new TextEncoder().encode(normalized));
+  return hashBytes(utf8Encoder.encode(normalized));
 }
 
 function resolvedContentHash(item: CloudSyncItem) {
-  if (item.deleted_at === 0 && item.content) {
+  // With a blob hash, `content` may be a local file:// URI or compact cache
+  // placeholder ("[image content]" / preview): keep the original hash so cached
+  // rows stay deduplicated against incoming remote updates.
+  if (item.deleted_at === 0 && item.content && !item.content_blob_hash) {
     return computeSyncContentHash(item.content_type, item.content);
   }
   return item.content_hash || computeSyncContentHash(item.content_type, item.content);
@@ -488,7 +454,7 @@ function normalizeCloudItem(item: Partial<CloudSyncItem> & Pick<CloudSyncItem, '
   const contentHash =
     deletedAt === 0 && item.content && !item.content_blob_hash
       ? computeSyncContentHash(item.content_type, item.content)
-      : item.content_hash ?? computeSyncContentHash(item.content_type, item.content);
+      : item.content_hash || computeSyncContentHash(item.content_type, item.content);
 
   return {
     content_type: item.content_type,
@@ -547,157 +513,99 @@ function sortCloudItemsDesc(items: CloudSyncItem[]) {
   return [...items].sort((left, right) => right.timestamp - left.timestamp);
 }
 
-function parseSnapshotIds(xml: string) {
-  const ids = new Set<string>();
-  const hrefMatches = xml.matchAll(/<[^>]*href[^>]*>(.*?)<\/[^>]*href>/gi);
-
-  for (const match of hrefMatches) {
-    const href = decodeURIComponent(match[1] ?? '').trim();
-    const normalized = href.replace(/\/+$/g, '');
-    const fileName = normalized.split('/').pop();
-    if (!fileName?.endsWith('.json')) continue;
-    const id = fileName.replace(/\.json$/i, '');
-    if (!id || id === 'head') continue;
-    ids.add(id);
-  }
-
-  return Array.from(ids);
-}
-
-function parseWebDavOpRefs(xml: string) {
-  const refs = new Map<string, WebDavOpRef>();
-  const hrefMatches = xml.matchAll(/<[^>]*href[^>]*>(.*?)<\/[^>]*href>/gi);
-
-  for (const match of hrefMatches) {
-    const href = decodeURIComponent(match[1] ?? '').trim().replace(/\/+$/g, '');
-    const fileName = href.split('/').pop();
-    if (!fileName) continue;
-
-    const parsed = fileName.match(/^(.+)__(\d+)\.json$/);
-    if (!parsed) continue;
-
-    const deviceId = parsed[1];
-    const seq = Number(parsed[2]);
-    if (!deviceId || Number.isNaN(seq)) continue;
-
-    refs.set(`${deviceId}:${seq}`, {
-      device_id: deviceId,
-      seq,
-    });
-  }
-
-  return Array.from(refs.values()).sort((left, right) =>
-    left.device_id.localeCompare(right.device_id) || left.seq - right.seq
-  );
-}
-
-function getBlobPath(baseBlobs: string, kind: string, hash: string) {
-  const prefix = hash.length >= 2 ? hash.slice(0, 2) : 'xx';
-  return `${baseBlobs}/${prefix}/${kind}_${hash}.blob`;
-}
-
-function guessImageMime(bytes: Uint8Array) {
-  if (bytes.length >= 8 &&
-    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
-    return 'image/png';
-  }
-  if (bytes.length >= 3 &&
-    bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return 'image/jpeg';
-  }
-  if (bytes.length >= 6) {
-    const header = String.fromCharCode(...bytes.slice(0, 6));
-    if (header === 'GIF87a' || header === 'GIF89a') return 'image/gif';
-  }
-  if (bytes.length >= 12) {
-    const riff = String.fromCharCode(...bytes.slice(0, 4));
-    const webp = String.fromCharCode(...bytes.slice(8, 12));
-    if (riff === 'RIFF' && webp === 'WEBP') return 'image/webp';
-  }
-  return 'image/png';
-}
-
-function bytesToBase64(bytes: Uint8Array) {
-  let binary = '';
-  const chunkSize = 0x8000;
-
-  for (let index = 0; index < bytes.length; index += chunkSize) {
-    const chunk = bytes.slice(index, index + chunkSize);
-    binary += String.fromCharCode(...chunk);
-  }
-
-  return encodeBase64(binary);
-}
-
-function imageDataUrlFromBytes(bytes: Uint8Array) {
-  const text = new TextDecoder().decode(bytes).trim();
-  if (text.startsWith('data:image/')) {
-    return text;
-  }
-  const mime = guessImageMime(bytes);
-  return `data:${mime};base64,${bytesToBase64(bytes)}`;
-}
-
-async function fetchWebDavBlob(settings: MobileSyncSettings, blobsPath: string, kind: string, hash: string) {
-  const relativePath = getBlobPath(blobsPath, kind, hash);
-  const url = joinWebDavUrl(settings.webdavUrl, relativePath);
-  logWebDavDebug('BLOB request', { url, kind, hash });
-  const response = await fetch(url, {
-    headers: buildAuthHeaders(settings),
-  });
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    logWebDavDebug('BLOB failed', {
-      url,
-      status: response.status,
-      body: truncateLogText(text),
-    });
-    throw new Error(`WebDAV blob 读取失败：${response.status}${text ? ` ${text}` : ''}`);
-  }
-
-  const buffer = openDownloaded(settings, 'blob', new Uint8Array(await response.arrayBuffer()));
-  if (!buffer) {
-    throw new Error('WebDAV blob 无法用本机的端到端密钥读取');
-  }
-  logWebDavDebug('BLOB success', {
-    url,
-    status: response.status,
-    bytes: buffer.length,
-  });
-  return buffer;
-}
-
-async function enrichCloudItemsAfterPull(items: CloudSyncItem[], settings: MobileSyncSettings, blobsPath: string) {
-  for (const item of items) {
-    if (item.content_blob_hash) {
-      const kind = item.content_type === 'image' ? 'image' : 'content';
-      const bytes = await fetchWebDavBlob(settings, blobsPath, kind, item.content_blob_hash);
-      item.content = item.content_type === 'image'
-        ? imageDataUrlFromBytes(bytes)
-        : new TextDecoder().decode(bytes);
-    }
-
-    // The keyboard requests rich HTML blobs only when the user copies the item.
-    if (item.content_type !== 'rich_text' && item.html_blob_hash) {
-      const bytes = await fetchWebDavBlob(settings, blobsPath, 'html', item.html_blob_hash);
-      item.html_content = new TextDecoder().decode(bytes);
-    }
-
-    if (!item.preview.trim()) {
-      if (item.content_type === 'image') {
-        item.preview = '图片';
+/**
+ * Resolves a single item's blob from disk cache first, falling back to WebDAV.
+ * Images are written as local `file://` files to avoid keeping multi-MB Base64
+ * strings in JS memory and AsyncStorage.
+ */
+async function enrichCloudItem(
+  item: CloudSyncItem,
+  settings: MobileSyncSettings,
+  blobsPath: string,
+  spaceKey: string,
+) {
+  if (item.content_blob_hash) {
+    if (item.content_type === 'image') {
+      const cachedUri = await getCachedImageBlobUri(spaceKey, item.content_blob_hash);
+      if (cachedUri) {
+        item.content = cachedUri;
       } else {
-        item.preview = item.content.slice(0, 160);
+        const bytes = await fetchWebDavBlob(settings, blobsPath, 'image', item.content_blob_hash);
+        const { uri, rawBytes } = await writeCachedImageBlob(spaceKey, item.content_blob_hash, bytes);
+        item.content = uri;
+        if (!item.content_hash) {
+          item.content_hash = hashBytes(rawBytes);
+        }
+      }
+    } else {
+      const cachedText = await readCachedTextBlob(spaceKey, item.content_blob_hash);
+      if (cachedText !== null) {
+        item.content = cachedText;
+      } else {
+        const bytes = await fetchWebDavBlob(settings, blobsPath, 'content', item.content_blob_hash);
+        const text = utf8Decoder.decode(bytes);
+        await writeCachedTextBlob(spaceKey, item.content_blob_hash, text).catch(() => {});
+        item.content = text;
+        if (!item.content_hash) {
+          item.content_hash = computeSyncContentHash(item.content_type, text);
+        }
       }
     }
-
-    if (item.deleted_at === 0 && item.content) {
-      item.content_hash = computeSyncContentHash(item.content_type, item.content);
-    }
   }
 
-  return items;
+  // Mobile displays plain text for rich entries; the iOS keyboard fetches HTML
+  // blobs lazily on copy, so never eagerly download unused HTML blobs here.
+  if (item.content_type === 'rich_text') {
+    item.html_content = null;
+  }
+
+  if (!item.preview.trim()) {
+    item.preview = item.content_type === 'image' ? '图片' : item.content.slice(0, 160);
+  }
+
+  if (item.deleted_at === 0 && item.content && !item.content_blob_hash) {
+    item.content_hash = computeSyncContentHash(item.content_type, item.content);
+  }
+}
+
+/**
+ * Fills in blob contents concurrently (up to 4 in flight). An item whose blob
+ * cannot be read (missing, server error, different key) is skipped individually
+ * instead of discarding the whole device snapshot.
+ */
+async function enrichCloudItemsAfterPull(
+  items: CloudSyncItem[],
+  settings: MobileSyncSettings,
+  blobsPath: string,
+  spaceKey: string,
+): Promise<CloudSyncItem[]> {
+  const results = await mapWithConcurrency(items, BLOB_CONCURRENCY, async (item) => {
+    try {
+      await enrichCloudItem(item, settings, blobsPath, spaceKey);
+      return item;
+    } catch (error) {
+      logWebDavDebug('Skipping item whose blob failed to download', {
+        blob: item.content_blob_hash,
+        error: String(error),
+      });
+      return null;
+    }
+  });
+  return results.filter((item): item is CloudSyncItem => item !== null);
+}
+
+/** Re-attaches cached local blob files (`file://` / full text) to compact disk entries. */
+async function hydrateItemsFromBlobCache(items: CloudSyncItem[], spaceKey: string): Promise<CloudSyncItem[]> {
+  return mapWithConcurrency(items, 8, async (item) => {
+    if (!item.content_blob_hash) return item;
+    if (item.content_type === 'image') {
+      if (item.content.startsWith('file://') || item.content.startsWith('data:image/')) return item;
+      const uri = await getCachedImageBlobUri(spaceKey, item.content_blob_hash);
+      return uri ? { ...item, content: uri } : item;
+    }
+    const text = await readCachedTextBlob(spaceKey, item.content_blob_hash);
+    return text !== null ? { ...item, content: text } : item;
+  });
 }
 
 function isVisibleCloudItem(item: CloudSyncItem) {
@@ -724,15 +632,11 @@ function dedupeEntries(entries: SyncedEntry[]) {
 
 async function loadJsonStorage<T>(key: string, fallback: T): Promise<T> {
   let raw: string | null = null;
-
   try {
     raw = await AsyncStorage.getItem(key);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logWebDavDebug('AsyncStorage read failed', { key, message });
-
-    // Android may fail to read oversized rows from CursorWindow. Drop the bad cache
-    // entry so the next sync can recover from remote state instead of crashing forever.
     if (message.includes('CursorWindow') || message.includes('Row too big')) {
       await AsyncStorage.removeItem(key).catch(() => {});
     }
@@ -740,7 +644,6 @@ async function loadJsonStorage<T>(key: string, fallback: T): Promise<T> {
   }
 
   if (!raw) return fallback;
-
   try {
     return JSON.parse(raw) as T;
   } catch {
@@ -760,8 +663,12 @@ function compactCloudItemForCache(item: CloudSyncItem): CloudSyncItem {
     return normalized;
   }
 
+  // Keep `file://` URI for cached images (tiny string!) so cold start shows
+  // thumbnails immediately; large text blobs stay on disk via blobCache.
   const compactContent = normalized.content_blob_hash
-    ? (normalized.content_type === 'image' ? '[image content]' : normalized.preview.slice(0, 160))
+    ? (normalized.content_type === 'image'
+      ? (normalized.content.startsWith('file://') ? normalized.content : '[image content]')
+      : normalized.preview.slice(0, 160))
     : normalized.content;
 
   return {
@@ -784,9 +691,7 @@ async function loadLocalWebDavSeq(settings?: MobileSyncSettings) {
   const spaceKey = getWebDavSyncSpaceKey(settings);
   const scopedKey = getScopedStorageKey(STORAGE_KEYS.webdavLocalSeq, spaceKey);
   const raw = await AsyncStorage.getItem(scopedKey);
-  if (raw !== null) {
-    return Number(raw) || 0;
-  }
+  if (raw !== null) return Number(raw) || 0;
   if (spaceKey === 'default') {
     const legacy = await AsyncStorage.getItem(STORAGE_KEYS.webdavLocalSeq);
     return legacy ? Number(legacy) || 0 : 0;
@@ -796,19 +701,14 @@ async function loadLocalWebDavSeq(settings?: MobileSyncSettings) {
 
 async function saveLocalWebDavSeq(seq: number, settings?: MobileSyncSettings) {
   const spaceKey = getWebDavSyncSpaceKey(settings);
-  const scopedKey = getScopedStorageKey(STORAGE_KEYS.webdavLocalSeq, spaceKey);
-  await AsyncStorage.setItem(scopedKey, String(seq));
+  await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.webdavLocalSeq, spaceKey), String(seq));
 }
 
 async function loadWebDavOpCursorMap(settings?: MobileSyncSettings) {
   const spaceKey = getWebDavSyncSpaceKey(settings);
   const scopedKey = getScopedStorageKey(STORAGE_KEYS.webdavOpCursorMap, spaceKey);
-  const raw = await AsyncStorage.getItem(scopedKey);
-  if (raw) {
-    try {
-      return JSON.parse(raw) as Record<string, number>;
-    } catch {}
-  }
+  const scoped = await loadJsonStorage<Record<string, number> | null>(scopedKey, null);
+  if (scoped) return scoped;
   if (spaceKey === 'default') {
     return loadJsonStorage<Record<string, number>>(STORAGE_KEYS.webdavOpCursorMap, {});
   }
@@ -817,19 +717,25 @@ async function loadWebDavOpCursorMap(settings?: MobileSyncSettings) {
 
 async function saveWebDavOpCursorMap(map: Record<string, number>, settings?: MobileSyncSettings) {
   const spaceKey = getWebDavSyncSpaceKey(settings);
-  const scopedKey = getScopedStorageKey(STORAGE_KEYS.webdavOpCursorMap, spaceKey);
-  await saveJsonStorage(scopedKey, map);
+  await saveJsonStorage(getScopedStorageKey(STORAGE_KEYS.webdavOpCursorMap, spaceKey), map);
+}
+
+async function loadWebDavSnapshotCursorMap(settings?: MobileSyncSettings) {
+  const spaceKey = getWebDavSyncSpaceKey(settings);
+  const scopedKey = getScopedStorageKey(STORAGE_KEYS.webdavSnapshotCursorMap, spaceKey);
+  return loadJsonStorage<Record<string, SnapshotCursorEntry>>(scopedKey, {});
+}
+
+async function saveWebDavSnapshotCursorMap(map: Record<string, SnapshotCursorEntry>, settings?: MobileSyncSettings) {
+  const spaceKey = getWebDavSyncSpaceKey(settings);
+  await saveJsonStorage(getScopedStorageKey(STORAGE_KEYS.webdavSnapshotCursorMap, spaceKey), map);
 }
 
 async function loadWebDavLocalIndex(settings?: MobileSyncSettings) {
   const spaceKey = getWebDavSyncSpaceKey(settings);
   const scopedKey = getScopedStorageKey(STORAGE_KEYS.webdavLocalIndex, spaceKey);
-  const raw = await AsyncStorage.getItem(scopedKey);
-  if (raw) {
-    try {
-      return JSON.parse(raw) as Record<string, string>;
-    } catch {}
-  }
+  const scoped = await loadJsonStorage<Record<string, string> | null>(scopedKey, null);
+  if (scoped) return scoped;
   if (spaceKey === 'default') {
     return loadJsonStorage<Record<string, string>>(STORAGE_KEYS.webdavLocalIndex, {});
   }
@@ -838,8 +744,7 @@ async function loadWebDavLocalIndex(settings?: MobileSyncSettings) {
 
 async function saveWebDavLocalIndex(index: Record<string, string>, settings?: MobileSyncSettings) {
   const spaceKey = getWebDavSyncSpaceKey(settings);
-  const scopedKey = getScopedStorageKey(STORAGE_KEYS.webdavLocalIndex, spaceKey);
-  await saveJsonStorage(scopedKey, index);
+  await saveJsonStorage(getScopedStorageKey(STORAGE_KEYS.webdavLocalIndex, spaceKey), index);
 }
 
 async function loadWebDavLocalItems(settings?: MobileSyncSettings) {
@@ -854,12 +759,11 @@ async function loadWebDavLocalItems(settings?: MobileSyncSettings) {
 
 async function saveWebDavLocalItems(items: CloudSyncItem[], settings?: MobileSyncSettings) {
   const spaceKey = getWebDavSyncSpaceKey(settings);
-  const scopedKey = getScopedStorageKey(STORAGE_KEYS.webdavLocalItems, spaceKey);
   await saveJsonStorage(
-    scopedKey,
+    getScopedStorageKey(STORAGE_KEYS.webdavLocalItems, spaceKey),
     sortCloudItemsDesc(items)
       .slice(0, MAX_LOCAL_SYNC_ITEMS)
-      .map((item) => compactCloudItemForCache(item))
+      .map((item) => compactCloudItemForCache(item)),
   );
 }
 
@@ -870,255 +774,76 @@ async function loadWebDavPulledItems(settings?: MobileSyncSettings) {
   if (!rawItems && spaceKey === 'default') {
     rawItems = await loadJsonStorage<CloudSyncItem[]>(STORAGE_KEYS.webdavPulledItems, []);
   }
-  return (rawItems || []).map((item) => normalizeCloudItem(item)).slice(0, MAX_REMOTE_SYNC_ITEMS);
+  const normalized = (rawItems || []).map((item) => normalizeCloudItem(item)).slice(0, MAX_REMOTE_SYNC_ITEMS);
+  return hydrateItemsFromBlobCache(normalized, spaceKey);
 }
 
 async function saveWebDavPulledItems(items: CloudSyncItem[], settings?: MobileSyncSettings) {
   const spaceKey = getWebDavSyncSpaceKey(settings);
-  const scopedKey = getScopedStorageKey(STORAGE_KEYS.webdavPulledItems, spaceKey);
   await saveJsonStorage(
-    scopedKey,
+    getScopedStorageKey(STORAGE_KEYS.webdavPulledItems, spaceKey),
     sortCloudItemsDesc(items)
       .slice(0, MAX_REMOTE_SYNC_ITEMS)
-      .map((item) => compactCloudItemForCache(item))
+      .map((item) => compactCloudItemForCache(item)),
   );
-}
-
-async function ensureWebDavDirectories(settings: MobileSyncSettings) {
-  const paths = buildWebDavPaths(settings);
-  const base = normalizeWebDavBasePath(settings.webdavBasePath);
-  let current = '';
-
-  for (const segment of base.split('/').filter(Boolean)) {
-    current = current ? `${current}/${segment}` : segment;
-    await mkcolIfNeeded(settings, current);
-  }
-
-  await mkcolIfNeeded(settings, paths.devicesPath);
-  await mkcolIfNeeded(settings, paths.settingsPath);
-  await mkcolIfNeeded(settings, paths.opsPath);
-  await mkcolIfNeeded(settings, paths.blobsPath);
-
-  return paths;
-}
-
-async function mkcolIfNeeded(settings: MobileSyncSettings, relativePath: string) {
-  const url = joinWebDavUrl(settings.webdavUrl, relativePath);
-  logWebDavDebug('MKCOL request', { url, relativePath });
-  const response = await fetch(url, {
-    method: 'MKCOL',
-    headers: buildAuthHeaders(settings),
-  });
-
-  logWebDavDebug('MKCOL response', { url, status: response.status });
-
-  if (
-    response.ok ||
-    response.status === 301 ||
-    response.status === 405 ||
-    response.status === 409
-  ) {
-    return;
-  }
-
-  throw new Error(`WebDAV 目录创建失败：${response.status}`);
-}
-
-async function listWebDavCollection(settings: MobileSyncSettings, relativePath: string) {
-  const url = joinWebDavUrl(settings.webdavUrl, relativePath);
-  logWebDavDebug('PROPFIND request', { url, relativePath });
-  const response = await fetch(url, {
-    method: 'PROPFIND',
-    headers: buildAuthHeaders(settings, {
-      Depth: '1',
-      'Content-Type': 'application/xml; charset=utf-8',
-    }),
-    body: PROPFIND_BODY,
-  });
-
-  if (!response.ok && response.status !== 207) {
-    const text = await response.text().catch(() => '');
-    logWebDavDebug('PROPFIND failed', {
-      url,
-      status: response.status,
-      body: truncateLogText(text),
-    });
-    throw new Error(`WebDAV 列表读取失败：${response.status}${text ? ` ${text}` : ''}`);
-  }
-
-  const text = await response.text();
-  logWebDavDebug('PROPFIND success', {
-    url,
-    status: response.status,
-    body: truncateLogText(text),
-  });
-  return text;
-}
-
-/** Set when a file was skipped because its encryption doesn't match ours. */
-let e2eMismatchSeen = false;
-
-let e2eMismatchListener: (() => void) | null = null;
-
-/** Called after a sync that had to skip files (see openDownloaded). */
-export function setE2eMismatchListener(listener: (() => void) | null) {
-  e2eMismatchListener = listener;
-}
-
-function reportE2eMismatch() {
-  if (!e2eMismatchSeen) return;
-  e2eMismatchSeen = false;
-  e2eMismatchListener?.();
-}
-
-/**
- * A downloaded sync file's bytes, opened if sealed (docs/E2E-ENCRYPTION.md).
- * Null when this device can't use it: plaintext while a key is set, sealed
- * without one, or sealed with another key. Such files are skipped.
- */
-function openDownloaded(settings: MobileSyncSettings, kind: E2eKind, bytes: Uint8Array): Uint8Array | null {
-  const keys = parseE2eKey(settings.e2eKey);
-  const sealed = isSealed(bytes);
-  if (!keys && !sealed) return bytes;
-  const opened = keys && sealed ? openBox(keys, kind, bytes) : null;
-  if (!opened) e2eMismatchSeen = true;
-  return opened;
-}
-
-/** `e2eKind` seals/opens the file when a key is set; omit it for the sync head. */
-async function fetchWebDavJson<T>(settings: MobileSyncSettings, relativePath: string, e2eKind?: E2eKind) {
-  const url = joinWebDavUrl(settings.webdavUrl, relativePath);
-  logWebDavDebug('GET request', { url, relativePath });
-  const response = await fetch(url, {
-    headers: buildAuthHeaders(settings),
-  });
-
-  if (response.status === 404 || response.status === 409) {
-    logWebDavDebug('GET missing', { url, status: response.status });
-    return null;
-  }
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    logWebDavDebug('GET failed', {
-      url,
-      status: response.status,
-      body: truncateLogText(text),
-    });
-    throw new Error(`WebDAV 读取失败：${response.status}${text ? ` ${text}` : ''}`);
-  }
-
-  let text: string;
-  if (e2eKind) {
-    const opened = openDownloaded(settings, e2eKind, new Uint8Array(await response.arrayBuffer()));
-    if (!opened) {
-      logWebDavDebug('GET skipped (end-to-end mismatch)', { url });
-      return null;
-    }
-    text = new TextDecoder().decode(opened);
-  } else {
-    text = await response.text();
-  }
-  logWebDavDebug('GET success', {
-    url,
-    status: response.status,
-    body: truncateLogText(text),
-  });
-  return JSON.parse(text) as T;
-}
-
-async function putWebDavJson(settings: MobileSyncSettings, relativePath: string, payload: unknown, e2eKind?: E2eKind) {
-  const url = joinWebDavUrl(settings.webdavUrl, relativePath);
-  logWebDavDebug('PUT request', {
-    url,
-    relativePath,
-    body: truncateLogText(JSON.stringify(payload)),
-  });
-  const response = await fetch(url, {
-    method: 'PUT',
-    headers: buildAuthHeaders(settings, {
-      'Content-Type': 'application/json',
-    }),
-    body: sealedBody(settings, e2eKind, JSON.stringify(payload)),
-  });
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    logWebDavDebug('PUT failed', {
-      url,
-      status: response.status,
-      body: truncateLogText(text),
-    });
-    throw new Error(`WebDAV 写入失败：${response.status}${text ? ` ${text}` : ''}`);
-  }
-
-  logWebDavDebug('PUT success', { url, status: response.status });
-}
-
-function sealedBody(settings: MobileSyncSettings, e2eKind: E2eKind | undefined, json: string) {
-  const keys = e2eKind ? parseE2eKey(settings.e2eKey) : null;
-  return keys && e2eKind ? seal(keys, e2eKind, new TextEncoder().encode(json)) : json;
 }
 
 async function listWebDavSnapshotIds(settings: MobileSyncSettings, devicesPath: string) {
   return parseSnapshotIds(await listWebDavCollection(settings, devicesPath));
 }
 
+async function listWebDavOpRefs(settings: MobileSyncSettings, opsPath: string) {
+  return parseWebDavOpRefs(await listWebDavCollection(settings, opsPath));
+}
+
 async function fetchWebDavSnapshot(
   settings: MobileSyncSettings,
   devicesPath: string,
   blobsPath: string,
-  deviceId: string
+  deviceId: string,
+  spaceKey: string,
 ) {
   const snapshot = await fetchWebDavJson<WebDavDeviceSnapshot>(
     settings,
     `${devicesPath}/${deviceId}.json`,
-    'snapshot'
+    'snapshot',
   );
   if (!snapshot) return null;
 
   const normalized = {
-        ...snapshot,
-        latest_op_seq: snapshot.latest_op_seq ?? 0,
-        entries: Array.isArray(snapshot.entries)
-          ? snapshot.entries.map((entry) => normalizeCloudItem(entry))
-          : [],
-      };
+    ...snapshot,
+    latest_op_seq: snapshot.latest_op_seq ?? 0,
+    entries: Array.isArray(snapshot.entries)
+      ? snapshot.entries.map((entry) => normalizeCloudItem(entry))
+      : [],
+  };
 
-  await enrichCloudItemsAfterPull(normalized.entries, settings, blobsPath);
+  normalized.entries = await enrichCloudItemsAfterPull(normalized.entries, settings, blobsPath, spaceKey);
   return normalized;
-}
-
-function webDavOpsFilename(deviceId: string, seq: number) {
-  return `${deviceId}__${String(Math.max(seq, 0)).padStart(20, '0')}.json`;
-}
-
-async function listWebDavOpRefs(settings: MobileSyncSettings, opsPath: string) {
-  return parseWebDavOpRefs(await listWebDavCollection(settings, opsPath));
 }
 
 async function fetchWebDavOpsBatch(
   settings: MobileSyncSettings,
   opsPath: string,
   blobsPath: string,
-  opRef: WebDavOpRef
+  opRef: WebDavOpRef,
+  spaceKey: string,
 ) {
   const batch = await fetchWebDavJson<WebDavOpsBatch>(
     settings,
     `${opsPath}/${webDavOpsFilename(opRef.device_id, opRef.seq)}`,
-    'ops'
+    'ops',
   );
-
   if (!batch) return null;
 
   const normalized = {
-        ...batch,
-        entries: Array.isArray(batch.entries)
-          ? batch.entries.map((entry) => normalizeCloudItem(entry))
-          : [],
-      };
+    ...batch,
+    entries: Array.isArray(batch.entries)
+      ? batch.entries.map((entry) => normalizeCloudItem(entry))
+      : [],
+  };
 
-  await enrichCloudItemsAfterPull(normalized.entries, settings, blobsPath);
+  normalized.entries = await enrichCloudItemsAfterPull(normalized.entries, settings, blobsPath, spaceKey);
   return normalized;
 }
 
@@ -1135,7 +860,7 @@ async function fetchWebDavSyncHead(settings: MobileSyncSettings, headPath: strin
         snapshot_op_seq: deviceHead.snapshot_op_seq ?? 0,
         settings_updated_at: deviceHead.settings_updated_at ?? 0,
       },
-    ])
+    ]),
   );
 
   return {
@@ -1144,55 +869,28 @@ async function fetchWebDavSyncHead(settings: MobileSyncSettings, headPath: strin
   };
 }
 
-async function uploadWebDavSyncHead(
-  settings: MobileSyncSettings,
-  headPath: string,
-  head: WebDavSyncHead
+function updateWebDavHeadDevice(
+  head: WebDavSyncHead,
+  deviceId: string,
+  updater: (device: WebDavDeviceHead) => void,
 ) {
-  let candidate: WebDavSyncHead = {
-    updated_at: head.updated_at,
-    devices: Object.fromEntries(
-      Object.entries(head.devices).map(([deviceId, device]) => [deviceId, { ...device }])
-    ),
+  const current = head.devices[deviceId] ?? {
+    latest_op_seq: 0,
+    snapshot_updated_at: 0,
+    snapshot_op_seq: 0,
+    settings_updated_at: 0,
   };
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const latest = await fetchWebDavSyncHead(settings, headPath).catch(() => null);
-    if (latest) {
-      mergeWebDavSyncHeads(candidate, latest);
-    }
-
-    candidate.updated_at = Math.max(candidate.updated_at, nowMs());
-    await putWebDavJson(settings, headPath, candidate);
-
-    const verified = await fetchWebDavSyncHead(settings, headPath);
-    if (verified && webDavSyncHeadCovers(verified, candidate)) {
-      head.updated_at = verified.updated_at;
-      head.devices = verified.devices;
-      return;
-    }
-
-    if (verified) {
-      mergeWebDavSyncHeads(candidate, verified);
-    }
-  }
-
-  throw new Error('WebDAV 同步索引发生并发覆盖，重试后仍未能确认写入');
+  updater(current);
+  head.devices[deviceId] = current;
 }
 
 function mergeWebDavSyncHeads(base: WebDavSyncHead, incoming: WebDavSyncHead) {
   for (const [deviceId, incomingDevice] of Object.entries(incoming.devices)) {
     updateWebDavHeadDevice(base, deviceId, (device) => {
       device.latest_op_seq = Math.max(device.latest_op_seq, incomingDevice.latest_op_seq);
-      device.snapshot_updated_at = Math.max(
-        device.snapshot_updated_at,
-        incomingDevice.snapshot_updated_at
-      );
+      device.snapshot_updated_at = Math.max(device.snapshot_updated_at, incomingDevice.snapshot_updated_at);
       device.snapshot_op_seq = Math.max(device.snapshot_op_seq, incomingDevice.snapshot_op_seq);
-      device.settings_updated_at = Math.max(
-        device.settings_updated_at,
-        incomingDevice.settings_updated_at
-      );
+      device.settings_updated_at = Math.max(device.settings_updated_at, incomingDevice.settings_updated_at);
     });
   }
   base.updated_at = Math.max(base.updated_at, incoming.updated_at);
@@ -1211,12 +909,44 @@ function webDavSyncHeadCovers(actual: WebDavSyncHead, expected: WebDavSyncHead) 
   });
 }
 
+async function uploadWebDavSyncHead(
+  settings: MobileSyncSettings,
+  headPath: string,
+  head: WebDavSyncHead,
+) {
+  const candidate: WebDavSyncHead = {
+    updated_at: head.updated_at,
+    devices: Object.fromEntries(
+      Object.entries(head.devices).map(([deviceId, device]) => [deviceId, { ...device }]),
+    ),
+  };
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const latest = await fetchWebDavSyncHead(settings, headPath).catch(() => null);
+    if (latest) mergeWebDavSyncHeads(candidate, latest);
+
+    candidate.updated_at = Math.max(candidate.updated_at, nowMs());
+    await putWebDavJson(settings, headPath, candidate);
+
+    const verified = await fetchWebDavSyncHead(settings, headPath);
+    if (verified && webDavSyncHeadCovers(verified, candidate)) {
+      head.updated_at = verified.updated_at;
+      head.devices = verified.devices;
+      return;
+    }
+
+    if (verified) mergeWebDavSyncHeads(candidate, verified);
+  }
+
+  throw new Error('WebDAV 同步索引发生并发覆盖，重试后仍未能确认写入');
+}
+
 async function uploadWebDavOpsBatch(
   settings: MobileSyncSettings,
   opsPath: string,
   deviceId: string,
   seq: number,
-  entries: CloudSyncItem[]
+  entries: CloudSyncItem[],
 ) {
   const batch: WebDavOpsBatch = {
     device_id: deviceId,
@@ -1224,7 +954,6 @@ async function uploadWebDavOpsBatch(
     updated_at: nowMs(),
     entries,
   };
-
   await putWebDavJson(settings, `${opsPath}/${webDavOpsFilename(deviceId, seq)}`, batch, 'ops');
 }
 
@@ -1233,7 +962,7 @@ async function uploadWebDavSnapshot(
   devicesPath: string,
   deviceId: string,
   latestOpSeq: number,
-  entries: CloudSyncItem[]
+  entries: CloudSyncItem[],
 ) {
   const snapshot: WebDavDeviceSnapshot = {
     device_id: deviceId,
@@ -1241,34 +970,15 @@ async function uploadWebDavSnapshot(
     latest_op_seq: latestOpSeq,
     entries,
   };
-
   await putWebDavJson(settings, `${devicesPath}/${deviceId}.json`, snapshot, 'snapshot');
 }
 
-function updateWebDavHeadDevice(
-  head: WebDavSyncHead,
-  deviceId: string,
-  updater: (device: WebDavDeviceHead) => void
-) {
-  const current = head.devices[deviceId] ?? {
-    latest_op_seq: 0,
-    snapshot_updated_at: 0,
-    snapshot_op_seq: 0,
-    settings_updated_at: 0,
-  };
-  updater(current);
-  head.devices[deviceId] = current;
-}
-
-async function rebuildWebDavSyncHead(settings: MobileSyncSettings, paths: WebDavPaths) {
-  const head: WebDavSyncHead = {
-    updated_at: nowMs(),
-    devices: {},
-  };
+async function rebuildWebDavSyncHead(settings: MobileSyncSettings, paths: WebDavPaths, spaceKey: string) {
+  const head: WebDavSyncHead = { updated_at: nowMs(), devices: {} };
 
   const [opRefs, snapshotIds] = await Promise.all([
-    listWebDavOpRefs(settings, paths.opsPath).catch(() => []),
-    listWebDavSnapshotIds(settings, paths.devicesPath).catch(() => []),
+    listWebDavOpRefs(settings, paths.opsPath),
+    listWebDavSnapshotIds(settings, paths.devicesPath),
   ]);
 
   opRefs.forEach((opRef) => {
@@ -1277,12 +987,10 @@ async function rebuildWebDavSyncHead(settings: MobileSyncSettings, paths: WebDav
     });
   });
 
-  const snapshots = await Promise.all(
-    snapshotIds.map(async (deviceId) => ({
-      deviceId,
-      snapshot: await fetchWebDavSnapshot(settings, paths.devicesPath, paths.blobsPath, deviceId).catch(() => null),
-    }))
-  );
+  const snapshots = await mapWithConcurrency(snapshotIds, 3, async (deviceId) => ({
+    deviceId,
+    snapshot: await fetchWebDavSnapshot(settings, paths.devicesPath, paths.blobsPath, deviceId, spaceKey).catch(() => null),
+  }));
 
   snapshots.forEach(({ deviceId, snapshot }) => {
     if (!snapshot) return;
@@ -1296,11 +1004,10 @@ async function rebuildWebDavSyncHead(settings: MobileSyncSettings, paths: WebDav
   return head;
 }
 
-async function resolveWebDavSyncHead(settings: MobileSyncSettings, paths: WebDavPaths) {
-  const existing = await fetchWebDavSyncHead(settings, paths.headPath).catch(() => null);
+async function resolveWebDavSyncHead(settings: MobileSyncSettings, paths: WebDavPaths, spaceKey: string) {
+  const existing = await fetchWebDavSyncHead(settings, paths.headPath);
   if (existing) return existing;
-
-  return rebuildWebDavSyncHead(settings, paths);
+  return rebuildWebDavSyncHead(settings, paths, spaceKey);
 }
 
 function mergeCloudItems(current: CloudSyncItem[], incoming: CloudSyncItem[], maxItems: number) {
@@ -1337,125 +1044,221 @@ async function collectLocalIncrementalItems(localItems: CloudSyncItem[], setting
   return { deltas, nextIndex, collapsedItems: Array.from(collapsed.values()) };
 }
 
+/**
+ * Deletes this phone's spent ops before `keepSeq` once a newer snapshot has
+ * superseded them, preventing `ops/` from growing unbounded on the server.
+ */
+async function deleteOlderOwnOps(
+  settings: MobileSyncSettings,
+  opsPath: string,
+  deviceId: string,
+  keepSeq: number,
+) {
+  const refs = await listWebDavOpRefs(settings, opsPath);
+  const stale = refs.filter((ref) => ref.device_id === deviceId && ref.seq < keepSeq);
+  await mapWithConcurrency(stale, 4, async (ref) => {
+    await deleteWebDavFile(settings, `${opsPath}/${webDavOpsFilename(deviceId, ref.seq)}`);
+  });
+}
+
 async function syncEntriesToWebDavIncrementally(
   entries: LocalClipboardEntry[],
-  settings: MobileSyncSettings
+  settings: MobileSyncSettings,
 ) {
   if (!entries.length || !isWebDavConfigured(settings)) return;
 
-  const deviceId = await getMobileWebDavDeviceId();
-  const paths = await ensureWebDavDirectories(settings);
-  const syncHead = await resolveWebDavSyncHead(settings, paths);
-  const existingLocalItems = await loadWebDavLocalItems(settings);
-  const incomingLocalItems = entries.map((entry) => localEntryToCloudItem(entry));
-  const nextLocalItems = mergeCloudItems(existingLocalItems, incomingLocalItems, MAX_LOCAL_SYNC_ITEMS);
-  const { deltas, nextIndex, collapsedItems } = await collectLocalIncrementalItems(nextLocalItems, settings);
+  return enqueueWebDavPush(async () => {
+    const spaceKey = getWebDavSyncSpaceKey(settings);
+    const deviceId = await getMobileWebDavDeviceId();
+    const paths = await ensureWebDavDirectories(settings, spaceKey);
+    const syncHead = await resolveWebDavSyncHead(settings, paths, spaceKey);
+    const existingLocalItems = await loadWebDavLocalItems(settings);
+    const incomingLocalItems = entries.map((entry) => localEntryToCloudItem(entry));
+    const nextLocalItems = mergeCloudItems(existingLocalItems, incomingLocalItems, MAX_LOCAL_SYNC_ITEMS);
+    const { deltas, nextIndex, collapsedItems } = await collectLocalIncrementalItems(nextLocalItems, settings);
 
-  // The remote head is authoritative: a fresh or migrated local counter must never
-  // reuse a sequence number and overwrite this device's existing ops files.
-  let nextSeq = Math.max(
-    await loadLocalWebDavSeq(settings),
-    syncHead.devices[deviceId]?.latest_op_seq ?? 0
-  );
-  if (deltas.length > 0) {
-    nextSeq += 1;
-    await uploadWebDavOpsBatch(settings, paths.opsPath, deviceId, nextSeq, deltas);
-    await saveLocalWebDavSeq(nextSeq, settings);
-  }
+    let nextSeq = Math.max(
+      await loadLocalWebDavSeq(settings),
+      syncHead.devices[deviceId]?.latest_op_seq ?? 0,
+    );
+    if (deltas.length > 0) {
+      nextSeq += 1;
+      await uploadWebDavOpsBatch(settings, paths.opsPath, deviceId, nextSeq, deltas);
+      await saveLocalWebDavSeq(nextSeq, settings);
+    }
 
-  await saveWebDavLocalItems(nextLocalItems, settings);
-  await saveWebDavLocalIndex(nextIndex, settings);
-  await uploadWebDavSnapshot(settings, paths.devicesPath, deviceId, nextSeq, collapsedItems);
+    await saveWebDavLocalItems(nextLocalItems, settings);
+    await saveWebDavLocalIndex(nextIndex, settings);
+    await uploadWebDavSnapshot(settings, paths.devicesPath, deviceId, nextSeq, collapsedItems);
 
-  updateWebDavHeadDevice(syncHead, deviceId, (device) => {
-    device.latest_op_seq = Math.max(device.latest_op_seq, nextSeq);
-    device.snapshot_updated_at = nowMs();
-    device.snapshot_op_seq = Math.max(device.snapshot_op_seq, nextSeq);
+    updateWebDavHeadDevice(syncHead, deviceId, (device) => {
+      device.latest_op_seq = Math.max(device.latest_op_seq, nextSeq);
+      device.snapshot_updated_at = nowMs();
+      device.snapshot_op_seq = Math.max(device.snapshot_op_seq, nextSeq);
+    });
+    syncHead.updated_at = nowMs();
+    await uploadWebDavSyncHead(settings, paths.headPath, syncHead);
+    await deleteOlderOwnOps(settings, paths.opsPath, deviceId, nextSeq).catch(() => {});
   });
-  syncHead.updated_at = nowMs();
-  await uploadWebDavSyncHead(settings, paths.headPath, syncHead);
 }
 
 async function pullRemoteWebDavOpsFromHead(
   settings: MobileSyncSettings,
   paths: WebDavPaths,
-  head: WebDavSyncHead
+  head: WebDavSyncHead,
+  spaceKey: string,
+  baseItems: CloudSyncItem[],
 ) {
   const localDeviceId = await getMobileWebDavDeviceId();
   const cursorMap = await loadWebDavOpCursorMap(settings);
-  const existingRemoteItems = await loadWebDavPulledItems(settings);
-  let nextRemoteItems = existingRemoteItems;
+  let nextRemoteItems = baseItems;
   let headStale = false;
+  let changed = false;
 
   for (const [deviceId, deviceHead] of Object.entries(head.devices)) {
     if (deviceId === localDeviceId || deviceHead.latest_op_seq <= 0) continue;
 
     let lastSeq = cursorMap[deviceId] ?? 0;
-    if (lastSeq === 0 && (deviceHead.snapshot_op_seq ?? 0) > 0) {
-      // PC 端可能已经清理了早期 ops，只保留 snapshot 之后的增量。
+    // The snapshot holds everything up to snapshot_op_seq and the PC prunes
+    // older ops after compaction: advance past snapshot_op_seq on every pull.
+    if (lastSeq < (deviceHead.snapshot_op_seq ?? 0)) {
       lastSeq = deviceHead.snapshot_op_seq ?? 0;
       cursorMap[deviceId] = lastSeq;
-      logWebDavDebug('Use snapshot_op_seq as incremental baseline', {
+      changed = true;
+      logWebDavDebug('Advance incremental baseline to snapshot_op_seq', {
         deviceId,
-        snapshotOpSeq: deviceHead.snapshot_op_seq ?? 0,
+        snapshotOpSeq: lastSeq,
         latestOpSeq: deviceHead.latest_op_seq,
       });
     }
     if (deviceHead.latest_op_seq <= lastSeq) continue;
 
-    for (let seq = lastSeq + 1; seq <= deviceHead.latest_op_seq; seq += 1) {
-      const batch = await fetchWebDavOpsBatch(settings, paths.opsPath, paths.blobsPath, {
-        device_id: deviceId,
-        seq,
-      }).catch(() => null);
+    let seq = lastSeq + 1;
+    while (seq <= deviceHead.latest_op_seq) {
+      const windowEnd = Math.min(deviceHead.latest_op_seq, seq + OPS_CONCURRENCY - 1);
+      const seqWindow: number[] = [];
+      for (let s = seq; s <= windowEnd; s += 1) seqWindow.push(s);
 
-      if (!batch || batch.device_id !== deviceId) {
-        headStale = true;
-        break;
+      const batches = await Promise.all(
+        seqWindow.map(async (s) => {
+          try {
+            const batch = await fetchWebDavOpsBatch(
+              settings,
+              paths.opsPath,
+              paths.blobsPath,
+              { device_id: deviceId, seq: s },
+              spaceKey,
+            );
+            return { seq: s, ok: true as const, batch };
+          } catch (error) {
+            return { seq: s, ok: false as const, error };
+          }
+        }),
+      );
+
+      let stopped = false;
+      for (const result of batches) {
+        if (!result.ok) {
+          // Transient error: stop advancing this device and retry next pull.
+          stopped = true;
+          break;
+        }
+        if (!result.batch) {
+          // 404 / compacted op: advance past it so newer ops aren't stuck.
+          lastSeq = Math.max(lastSeq, result.seq);
+          cursorMap[deviceId] = lastSeq;
+          changed = true;
+          continue;
+        }
+        if (result.batch.device_id !== deviceId) {
+          headStale = true;
+          stopped = true;
+          break;
+        }
+        nextRemoteItems = mergeCloudItems(nextRemoteItems, result.batch.entries, MAX_REMOTE_SYNC_ITEMS);
+        lastSeq = Math.max(lastSeq, result.batch.seq, result.seq);
+        cursorMap[deviceId] = lastSeq;
+        changed = true;
       }
-
-      nextRemoteItems = mergeCloudItems(nextRemoteItems, batch.entries, MAX_REMOTE_SYNC_ITEMS);
-      lastSeq = Math.max(lastSeq, batch.seq, seq);
-      cursorMap[deviceId] = lastSeq;
+      if (stopped) break;
+      seq = windowEnd + 1;
     }
   }
 
-  await saveWebDavOpCursorMap(cursorMap, settings);
-  await saveWebDavPulledItems(nextRemoteItems, settings);
+  if (changed) {
+    await saveWebDavOpCursorMap(cursorMap, settings);
+  }
   return { headStale, items: nextRemoteItems };
 }
 
+/**
+ * Pulls snapshots ONLY for remote devices whose `snapshot_updated_at` or
+ * `snapshot_op_seq` advanced since the last successful pull (or when local
+ * cache is empty), eliminating redundant full-snapshot + blob downloads.
+ */
 async function pullRemoteWebDavSnapshotsFromHead(
   settings: MobileSyncSettings,
   paths: WebDavPaths,
   head: WebDavSyncHead,
-  hydratedOps?: CloudSyncItem[]
+  spaceKey: string,
+  baseItems: CloudSyncItem[],
 ) {
   const localDeviceId = await getMobileWebDavDeviceId();
-  let nextRemoteItems = hydratedOps ?? await loadWebDavPulledItems(settings);
+  const snapshotCursors = await loadWebDavSnapshotCursorMap(settings);
+  const hasCachedItems = baseItems.length > 0;
+  let nextRemoteItems = baseItems;
+  let cursorsChanged = false;
 
-  const remoteDeviceIds = Object.entries(head.devices)
+  const remoteDevices = Object.entries(head.devices)
     .filter(([deviceId, deviceHead]) => deviceId !== localDeviceId && deviceHead.snapshot_updated_at > 0)
-    .sort((left, right) => right[1].snapshot_updated_at - left[1].snapshot_updated_at)
-    .map(([deviceId]) => deviceId);
+    .sort((left, right) => right[1].snapshot_updated_at - left[1].snapshot_updated_at);
 
-  for (const deviceId of remoteDeviceIds) {
-    const snapshot = await fetchWebDavSnapshot(settings, paths.devicesPath, paths.blobsPath, deviceId).catch(() => null);
-    if (!snapshot) continue;
-    nextRemoteItems = mergeCloudItems(nextRemoteItems, snapshot.entries, MAX_REMOTE_SYNC_ITEMS);
+  const staleDeviceIds: Array<[string, WebDavDeviceHead]> = [];
+  for (const [deviceId, deviceHead] of remoteDevices) {
+    const prev = snapshotCursors[deviceId];
+    const unchanged =
+      hasCachedItems &&
+      prev != null &&
+      prev.snapshotUpdatedAt === deviceHead.snapshot_updated_at &&
+      prev.snapshotOpSeq === deviceHead.snapshot_op_seq;
+    if (!unchanged) {
+      staleDeviceIds.push([deviceId, deviceHead]);
+    }
   }
 
+  for (const [deviceId, deviceHead] of staleDeviceIds) {
+    const snapshot = await fetchWebDavSnapshot(
+      settings,
+      paths.devicesPath,
+      paths.blobsPath,
+      deviceId,
+      spaceKey,
+    ).catch((error) => {
+      logWebDavDebug('Failed to fetch remote device snapshot', { deviceId, error: String(error) });
+      return null;
+    });
+    if (!snapshot) continue;
+    nextRemoteItems = mergeCloudItems(nextRemoteItems, snapshot.entries, MAX_REMOTE_SYNC_ITEMS);
+    snapshotCursors[deviceId] = {
+      snapshotUpdatedAt: deviceHead.snapshot_updated_at,
+      snapshotOpSeq: deviceHead.snapshot_op_seq,
+    };
+    cursorsChanged = true;
+  }
+
+  if (cursorsChanged) {
+    await saveWebDavSnapshotCursorMap(snapshotCursors, settings);
+  }
   await saveWebDavPulledItems(nextRemoteItems, settings);
   return nextRemoteItems;
 }
 
 export async function loadMobileSyncSettings(): Promise<MobileSyncSettings> {
   const [
-    webdavUrl, 
-    webdavUsername, 
-    webdavPassword, 
-    webdavBasePath, 
-    recentLimitRaw,
+    webdavUrl,
+    webdavUsername,
+    webdavPassword,
+    webdavBasePath,
     mqttServer,
     mqttPort,
     mqttUsername,
@@ -1473,7 +1276,6 @@ export async function loadMobileSyncSettings(): Promise<MobileSyncSettings> {
     loadSensitiveSetting(STORAGE_KEYS.webdavUsername),
     loadSensitiveSetting(STORAGE_KEYS.webdavPassword),
     AsyncStorage.getItem(STORAGE_KEYS.webdavBasePath),
-    AsyncStorage.getItem(STORAGE_KEYS.recentLimit),
     AsyncStorage.getItem(STORAGE_KEYS.mqttServer),
     AsyncStorage.getItem(STORAGE_KEYS.mqttPort),
     loadSensitiveSetting(STORAGE_KEYS.mqttUsername),
@@ -1488,14 +1290,11 @@ export async function loadMobileSyncSettings(): Promise<MobileSyncSettings> {
     AsyncStorage.getItem(STORAGE_KEYS.pushStrategy),
   ]);
 
-  const parsedLimit = recentLimitRaw ? parseInt(recentLimitRaw, 10) : 10;
-
   return {
     webdavUrl: webdavUrl ?? DEFAULT_SETTINGS.webdavUrl,
     webdavUsername: webdavUsername ?? DEFAULT_SETTINGS.webdavUsername,
     webdavPassword: webdavPassword ?? DEFAULT_SETTINGS.webdavPassword,
     webdavBasePath: webdavBasePath ?? DEFAULT_SETTINGS.webdavBasePath,
-    recentLimit: isNaN(parsedLimit) ? 10 : parsedLimit,
     mqttServer: mqttServer ?? DEFAULT_SETTINGS.mqttServer,
     mqttPort: mqttPort ?? DEFAULT_SETTINGS.mqttPort,
     mqttUsername: mqttUsername ?? DEFAULT_SETTINGS.mqttUsername,
@@ -1512,21 +1311,31 @@ export async function loadMobileSyncSettings(): Promise<MobileSyncSettings> {
 }
 
 function sameKeyboardClipboardSource(left: MobileSyncSettings, right: MobileSyncSettings) {
-  return left.webdavUrl.trim() === right.webdavUrl.trim()
-    && normalizeWebDavBasePath(left.webdavBasePath) === normalizeWebDavBasePath(right.webdavBasePath)
-    && left.webdavUsername.trim() === right.webdavUsername.trim()
-    && left.webdavPassword === right.webdavPassword
-    && left.e2eKey.trim() === right.e2eKey.trim();
+  return getWebDavAccountFingerprint(left) === getWebDavAccountFingerprint(right);
 }
 
 export async function saveMobileSyncSettings(settings: MobileSyncSettings) {
-  if (keyboardClipboardAvailable) {
-    const current = await loadMobileSyncSettings().catch(() => null);
-    if (!current || !sameKeyboardClipboardSource(settings, current)) {
-      return clearKeyboardClipboardDuring(() => persistMobileSyncSettings(settings), true);
+  const current = await loadMobileSyncSettings().catch(() => null);
+  const sourceChanged = !current || !sameKeyboardClipboardSource(settings, current);
+
+  const persistAll = async () => {
+    await persistMobileSyncSettings(settings);
+    if (sourceChanged) {
+      invalidateEnsuredWebDavSpaces();
+      // Changing E2E key or credentials on the same URL/path must reset remote
+      // cursors so previously skipped/unreadable snapshots and ops are re-pulled.
+      const spaceKey = getWebDavSyncSpaceKey(settings);
+      await AsyncStorage.multiRemove([
+        getScopedStorageKey(STORAGE_KEYS.webdavOpCursorMap, spaceKey),
+        getScopedStorageKey(STORAGE_KEYS.webdavSnapshotCursorMap, spaceKey),
+      ]).catch(() => {});
     }
+  };
+
+  if (keyboardClipboardAvailable && sourceChanged) {
+    return clearKeyboardClipboardDuring(persistAll, true);
   }
-  return persistMobileSyncSettings(settings);
+  return persistAll();
 }
 
 export function setKeyboardAutoRefresh(enabled: boolean) {
@@ -1539,7 +1348,7 @@ export function setKeyboardAutoRefresh(enabled: boolean) {
       url,
       basePath: normalizeWebDavBasePath(settings.webdavBasePath),
       username: settings.webdavUsername.trim(),
-      password: settings.webdavPassword.trim(),
+      password: settings.webdavPassword,
       e2eKey: settings.e2eKey.trim(),
       deviceID: await getMobileWebDavDeviceId(),
     };
@@ -1550,7 +1359,6 @@ async function persistMobileSyncSettings(settings: MobileSyncSettings) {
   await AsyncStorage.multiSet([
     [STORAGE_KEYS.webdavUrl, settings.webdavUrl.trim()],
     [STORAGE_KEYS.webdavBasePath, normalizeWebDavBasePath(settings.webdavBasePath)],
-    [STORAGE_KEYS.recentLimit, String(settings.recentLimit)],
     [STORAGE_KEYS.mqttServer, settings.mqttServer.trim()],
     [STORAGE_KEYS.mqttPort, settings.mqttPort.trim()],
     [STORAGE_KEYS.mqttTopic, settings.mqttTopic.trim()],
@@ -1573,7 +1381,6 @@ async function persistMobileSyncSettings(settings: MobileSyncSettings) {
 export async function loadPushClipboardHistory(): Promise<LocalClipboardEntry[]> {
   const raw = await AsyncStorage.getItem(STORAGE_KEYS.pushHistory);
   if (!raw) return [];
-
   try {
     const parsed = JSON.parse(raw) as LocalClipboardEntry[];
     return Array.isArray(parsed) ? parsed.sort((a, b) => b.createdAt - a.createdAt) : [];
@@ -1610,15 +1417,14 @@ export function isMqttConfigured(settings: MobileSyncSettings) {
   return settings.mqttServer.trim().length > 0 && settings.mqttTopic.trim().length > 0;
 }
 
-function buildKeyboardClipboardItems(cloudItems: CloudSyncItem[]): KeyboardClipboardItem[] {
+async function buildKeyboardClipboardItems(cloudItems: CloudSyncItem[]): Promise<KeyboardClipboardItem[]> {
   const items: KeyboardClipboardItem[] = [];
   const seen = new Set<string>();
   let remaining = KEYBOARD_INLINE_MEDIA_BUDGET;
-  const encoder = new TextEncoder();
 
   const embed = (value: string | null | undefined) => {
     if (!value || value.length > remaining) return undefined;
-    const bytes = encoder.encode(value).byteLength;
+    const bytes = utf8Encoder.encode(value).byteLength;
     if (bytes > remaining) return undefined;
     remaining -= bytes;
     return value;
@@ -1630,7 +1436,15 @@ function buildKeyboardClipboardItems(cloudItems: CloudSyncItem[]): KeyboardClipb
     if (item.content_type === 'image') {
       const key = `image:${item.content_hash}`;
       if (seen.has(key)) continue;
-      const image = item.content.startsWith('data:image/') ? embed(item.content) : undefined;
+      let image: string | undefined;
+      if (item.content.startsWith('data:image/')) {
+        image = embed(item.content);
+      } else if (item.content.startsWith('file://') && remaining > 4096) {
+        // Reserve ~3/4 of remaining budget since base64 expands bytes by 4/3.
+        const maxRawBytes = Math.floor((remaining * 3) / 4);
+        const dataUrl = await readImageFileAsDataUrl(item.content, maxRawBytes);
+        image = embed(dataUrl);
+      }
       if (image || item.content_blob_hash) {
         items.push({ kind: 'image', text: '', image, blobHash: item.content_blob_hash ?? undefined, timestamp: item.timestamp });
         seen.add(key);
@@ -1638,7 +1452,6 @@ function buildKeyboardClipboardItems(cloudItems: CloudSyncItem[]): KeyboardClipb
       continue;
     }
 
-    // Cached text blobs may only contain a display preview.
     const text = item.content.length <= MAX_KEYBOARD_TEXT_LENGTH
       && (!item.content_blob_hash || item.content_hash === computeSyncContentHash(item.content_type, item.content))
       ? item.content : '';
@@ -1647,97 +1460,276 @@ function buildKeyboardClipboardItems(cloudItems: CloudSyncItem[]): KeyboardClipb
       if (seen.has(key)) continue;
       const html = embed(item.html_content);
       if (html || item.html_blob_hash) {
-        items.push({ kind: 'richText', text, html, blobHash: item.html_blob_hash ?? undefined });
+        items.push({ kind: 'richText', text, html, blobHash: item.html_blob_hash ?? undefined, timestamp: item.timestamp });
         seen.add(key);
         continue;
       }
     }
     if (text.trim() && !seen.has(`text:${text}`)) {
-      items.push({ kind: 'text', text });
+      items.push({ kind: 'text', text, timestamp: item.timestamp });
       seen.add(`text:${text}`);
     }
   }
   return items;
 }
 
+/** Turn a keyboard snapshot row into a cloud item when it has enough identity. */
+function keyboardItemToCloudItem(item: KeyboardClipboardItem): CloudSyncItem | null {
+  const timestamp = item.timestamp && item.timestamp > 0 ? item.timestamp : nowMs();
+  if (item.kind === 'image') {
+    const content = item.image?.startsWith('data:image/') ? item.image : '';
+    if (!content && !item.blobHash) return null;
+    return normalizeCloudItem({
+      content_type: 'image',
+      content,
+      content_blob_hash: item.blobHash ?? null,
+      content_hash: content
+        ? undefined
+        : hashBytes(utf8Encoder.encode(`blob:${item.blobHash}`)),
+      timestamp,
+      preview: '图片',
+      source_app: 'keyboard',
+    });
+  }
+
+  if (item.kind === 'richText') {
+    const text = item.text ?? '';
+    if (!text.trim() && !item.html && !item.blobHash) return null;
+    return normalizeCloudItem({
+      content_type: 'rich_text',
+      content: text,
+      html_content: item.html ?? null,
+      html_blob_hash: item.blobHash ?? null,
+      content_blob_hash: text.trim() ? null : item.blobHash ?? null,
+      timestamp,
+      preview: text.slice(0, 160) || '带格式内容',
+      source_app: 'keyboard',
+    });
+  }
+
+  const text = (item.text ?? '').trim();
+  if (!text) return null;
+  return normalizeCloudItem({
+    content_type: 'text',
+    content: text,
+    timestamp,
+    preview: text.slice(0, 160),
+    source_app: 'keyboard',
+  });
+}
+
+function cloudItemsFingerprint(items: CloudSyncItem[]) {
+  return items
+    .map((item) =>
+      [
+        item.content_type,
+        item.content_hash,
+        item.timestamp,
+        item.content_blob_hash ?? '',
+        item.html_blob_hash ?? '',
+        item.content.length,
+      ].join(':'),
+    )
+    .join('|');
+}
+
+function mergePulledWithKeyboard(appItems: CloudSyncItem[], keyboardItems: KeyboardClipboardItem[]): CloudSyncItem[] {
+  const converted = keyboardItems
+    .map(keyboardItemToCloudItem)
+    .filter((item): item is CloudSyncItem => item != null);
+  if (converted.length === 0) return appItems;
+
+  const byBlob = new Map<string, CloudSyncItem>();
+  for (const item of appItems) {
+    if (item.content_blob_hash) byBlob.set(`content:${item.content_blob_hash}`, item);
+    if (item.html_blob_hash) byBlob.set(`html:${item.html_blob_hash}`, item);
+  }
+
+  const enrichedFromBlobs: CloudSyncItem[] = [];
+  const hashMergeable: CloudSyncItem[] = [];
+
+  for (const item of converted) {
+    const blobKey = item.content_blob_hash
+      ? `content:${item.content_blob_hash}`
+      : item.html_blob_hash
+        ? `html:${item.html_blob_hash}`
+        : null;
+    const existing = blobKey ? byBlob.get(blobKey) : undefined;
+    if (existing) {
+      const existingHasFile = existing.content.startsWith('file://');
+      const richerContent = existingHasFile
+        ? existing.content
+        : (item.content.length > existing.content.length ? item.content : existing.content);
+      const richerHtml =
+        (item.html_content?.length ?? 0) > (existing.html_content?.length ?? 0)
+          ? item.html_content
+          : existing.html_content;
+      enrichedFromBlobs.push(
+        normalizeCloudItem({
+          ...existing,
+          content: richerContent,
+          html_content: richerHtml,
+          content_blob_hash: existing.content_blob_hash ?? item.content_blob_hash,
+          html_blob_hash: existing.html_blob_hash ?? item.html_blob_hash,
+          timestamp: Math.max(existing.timestamp, item.timestamp),
+        }),
+      );
+      continue;
+    }
+    hashMergeable.push(item);
+  }
+
+  return mergeCloudItems([...appItems, ...enrichedFromBlobs], hashMergeable, MAX_REMOTE_SYNC_ITEMS);
+}
+
+/** App disk cache merged with whatever the keyboard currently shows. */
+async function loadMergedCachedCloudItems(settings: MobileSyncSettings): Promise<CloudSyncItem[]> {
+  const cachedItems = await loadWebDavPulledItems(settings);
+  if (!keyboardClipboardAvailable) return cachedItems;
+
+  const keyboardItems = await readKeyboardClipboardHistory().catch(() => []);
+  if (keyboardItems.length === 0) return cachedItems;
+
+  const merged = mergePulledWithKeyboard(cachedItems, keyboardItems);
+  if (cloudItemsFingerprint(merged) !== cloudItemsFingerprint(cachedItems)) {
+    await saveWebDavPulledItems(merged, settings).catch(() => {});
+  }
+  return merged;
+}
+
+/** Last successful pull, for showing the list before a background refresh. */
+export async function loadCachedWebDavEntries(settings: MobileSyncSettings): Promise<SyncedEntry[]> {
+  if (!isWebDavConfigured(settings)) return [];
+  const cachedItems = await loadMergedCachedCloudItems(settings);
+  if (cachedItems.length === 0) return [];
+  return dedupeEntries(
+    cachedItems
+      .filter((item) => isVisibleCloudItem(item))
+      .map((item, index) => toSyncedEntry(item, index)),
+  ).sort((left, right) => right.timestamp - left.timestamp);
+}
+
+/**
+ * Pulls incremental ops and changed device snapshots from WebDAV.
+ * Does NOT swallow errors with stale cache: the caller already hydrates from
+ * disk via `loadCachedWebDavEntries`, so throwing lets the UI keep cached rows
+ * visible while honestly displaying a sync error status.
+ */
 export async function fetchWebDavEntries(settings: MobileSyncSettings): Promise<SyncedEntry[]> {
   if (!isWebDavConfigured(settings)) {
     return [];
   }
 
+  resetE2eMismatchFlag();
+  const spaceKey = getWebDavSyncSpaceKey(settings);
   const keyboardRefresh = startKeyboardClipboardRefresh();
-  const paths = await ensureWebDavDirectories(settings);
-  const cachedItems = await loadWebDavPulledItems(settings);
+  // Read-only pull uses paths directly without issuing 5 serial MKCOL requests.
+  const paths = buildWebDavPaths(settings);
+  const cachedItems = await loadMergedCachedCloudItems(settings);
 
-  try {
-    let syncHead = await resolveWebDavSyncHead(settings, paths);
-    const { headStale, items: hydratedOps } = await pullRemoteWebDavOpsFromHead(settings, paths, syncHead);
+  let syncHead = await resolveWebDavSyncHead(settings, paths, spaceKey);
+  const { headStale, items: hydratedOps } = await pullRemoteWebDavOpsFromHead(
+    settings,
+    paths,
+    syncHead,
+    spaceKey,
+    cachedItems,
+  );
 
-    if (headStale) {
-      syncHead = await rebuildWebDavSyncHead(settings, paths);
-      syncHead.updated_at = nowMs();
-      await uploadWebDavSyncHead(settings, paths.headPath, syncHead);
-    }
-
-    const keyboardEnabled = await isKeyboardClipboardEnabled().catch(() => false);
-    const pulledItems = await pullRemoteWebDavSnapshotsFromHead(settings, paths, syncHead,
-      keyboardEnabled ? hydratedOps : undefined);
-    reportE2eMismatch();
-    if (keyboardEnabled) {
-      await publishKeyboardClipboard(keyboardRefresh, () => buildKeyboardClipboardItems(pulledItems), async () =>
-        sameKeyboardClipboardSource(settings, await loadMobileSyncSettings())
-      ).catch(() => {});
-    }
-    return dedupeEntries(
-      pulledItems
-        .filter((item) => isVisibleCloudItem(item))
-        .map((item, index) => toSyncedEntry(item, index))
-    ).sort((left, right) => right.timestamp - left.timestamp);
-  } catch (error) {
-    if (cachedItems.length > 0) {
-      return dedupeEntries(
-        cachedItems
-          .filter((item) => isVisibleCloudItem(item))
-          .map((item, index) => toSyncedEntry(item, index))
-      ).sort((left, right) => right.timestamp - left.timestamp);
-    }
-
-    throw error;
+  if (headStale) {
+    syncHead = await rebuildWebDavSyncHead(settings, paths, spaceKey);
+    syncHead.updated_at = nowMs();
+    await uploadWebDavSyncHead(settings, paths.headPath, syncHead).catch(() => {});
   }
+
+  const pulledItems = await pullRemoteWebDavSnapshotsFromHead(
+    settings,
+    paths,
+    syncHead,
+    spaceKey,
+    hydratedOps,
+  );
+
+  reportE2eMismatch();
+
+  const keyboardEnabled = await isKeyboardClipboardEnabled().catch(() => false);
+  if (keyboardEnabled) {
+    const keyboardItems = await buildKeyboardClipboardItems(pulledItems);
+    await publishKeyboardClipboard(
+      keyboardRefresh,
+      () => keyboardItems,
+      async () => sameKeyboardClipboardSource(settings, await loadMobileSyncSettings()),
+    ).catch(() => {});
+  }
+
+  return dedupeEntries(
+    pulledItems
+      .filter((item) => isVisibleCloudItem(item))
+      .map((item, index) => toSyncedEntry(item, index)),
+  ).sort((left, right) => right.timestamp - left.timestamp);
 }
 
-export async function syncClipboardTextToPc(content: string) {
+export async function syncClipboardTextToPc(content: string, timeoutMs = LAN_PUSH_TIMEOUT_MS) {
   const rawConnection = await loadStoredTransferConnection();
   if (!rawConnection?.trim()) {
     throw new Error('请先在「互传」页扫码连接电脑');
   }
 
   const connection = parseTransferConnection(rawConnection);
-  const response = await sendTransferText(connection, {
-    content,
-    sender_id: 'mobile-home-sync',
-    sender_name: '手机端',
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await sendTransferText(
+      connection,
+      {
+        content,
+        sender_id: 'mobile-home-sync',
+        sender_name: '手机端',
+      },
+      controller.signal,
+    );
 
-  if (!response.ok) {
-    const message = await response.text().catch(() => '');
-    throw new Error(message || `同步失败：${response.status}`);
+    if (!response.ok) {
+      const message = await response.text().catch(() => '');
+      throw new Error(message || `同步失败：${response.status}`);
+    }
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function tryLanPushBatch(entries: LocalClipboardEntry[]): Promise<boolean> {
+  const rawConnection = await loadStoredTransferConnection().catch(() => null);
+  if (!rawConnection?.trim()) return false;
+  let delivered = false;
+  for (const entry of entries) {
+    try {
+      await syncClipboardTextToPc(entry.content, LAN_PUSH_TIMEOUT_MS);
+      delivered = true;
+    } catch {
+      // First failure means the PC isn't reachable on current network; stop waiting.
+      break;
+    }
+  }
+  return delivered;
 }
 
 export async function pushClipboardBatchToPc(
   entries: LocalClipboardEntry[],
-  options: { strategy?: PushStrategy } = {}
+  options: { strategy?: PushStrategy } = {},
 ) {
   const settings = await loadMobileSyncSettings();
-  // The upload sheet can pick the route for one upload; default is the setting.
   const isStrategyMqtt = (options.strategy ?? settings.pushStrategy) === 'mqtt';
-  
-  // 1. 检查配置
+
   const mqttOk = isMqttConfigured(settings);
   const webdavOk = isWebDavConfigured(settings);
 
+  // Fire best-effort LAN push concurrently so unreachable home Wi-Fi IPs never stall cloud push.
+  const lanPromise = tryLanPushBatch(entries);
+
   if (!mqttOk && !webdavOk) {
+    const lanDelivered = await lanPromise;
+    if (lanDelivered) return;
     throw new Error('未发现同步配置。推送失败，请先在设置中配置 MQTT 或 WebDAV。');
   }
 
@@ -1748,69 +1740,21 @@ export async function pushClipboardBatchToPc(
     throw new Error('当前选择了 WebDAV 策略但尚未配置。请先在设置中填写 WebDAV 详细信息，或切换到 MQTT。');
   }
 
-  // 2. 本地局域网传输 (如果在线)
-  try {
-    for (const entry of entries) {
-      await syncClipboardTextToPc(entry.content).catch(() => {});
-    }
-  } catch (e) {}
+  const cloudPromise = isStrategyMqtt
+    ? pushClipboardBatchToMqtt(entries, settings)
+    : syncEntriesToWebDavIncrementally(entries, settings);
 
-  // 3. 执行云同步
-  if (isStrategyMqtt) {
-    await pushClipboardBatchToMqtt(entries, settings);
-  } else {
-    await syncEntriesToWebDavIncrementally(entries, settings);
-  }
+  // Don't block cloud success on LAN timeout, and don't leave unhandled rejections.
+  void lanPromise.catch(() => {});
+  await cloudPromise;
 }
 
 export async function pushClipboardBatchToMqtt(entries: LocalClipboardEntry[], settings: MobileSyncSettings) {
-  const contents = entries.map(e => e.content);
+  const contents = entries.map((e) => e.content);
   await publishBatchToMqtt(contents, settings);
 }
 
-export function collectTags(entries: SyncedEntry[]) {
-  const tagLatestMap = new Map<string, number>();
-
-  entries.forEach((entry) => {
-    entry.tags.forEach((tag) => {
-      const current = tagLatestMap.get(tag) ?? 0;
-      if (entry.timestamp > current) {
-        tagLatestMap.set(tag, entry.timestamp);
-      }
-    });
-  });
-
-  return Array.from(tagLatestMap.entries())
-    .sort((left, right) => right[1] - left[1])
-    .map(([tag]) => tag);
-}
-
-export function buildWebDavDisplayRecord(
-  entries: SyncedEntry[],
-  limit: RecentLimit
-): WebDavDisplayRecord {
-  const sortedEntries = [...entries].sort((left, right) => right.timestamp - left.timestamp);
-  const entriesByTag: Record<string, SyncedEntry[]> = {};
-
-  sortedEntries.forEach((entry) => {
-    const uniqueTags = Array.from(
-      new Set(entry.tags.map((tag) => tag.trim()).filter(Boolean))
-    );
-
-    uniqueTags.forEach((tag) => {
-      if (!entriesByTag[tag]) {
-        entriesByTag[tag] = [];
-      }
-      entriesByTag[tag].push(entry);
-    });
-  });
-
-  return {
-    tags: collectTags(sortedEntries),
-    entriesByTag,
-    recentEntries: sortedEntries.slice(0, limit),
-  };
-}
+export { publishToMqtt };
 
 export function formatRelativeTime(timestamp: number) {
   const diffMs = Date.now() - timestamp;

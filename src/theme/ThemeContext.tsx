@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Appearance, useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors } from './colors';
 
@@ -14,28 +14,48 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
+function applyNativeColorScheme(mode: ThemeMode) {
+  // Native chrome (UITabBar, alerts, menus) follows Appearance, not our
+  // React theme tokens. Keep them in sync or the bottom bar stays light.
+  Appearance.setColorScheme(mode === 'System' ? undefined : mode === 'Dark' ? 'dark' : 'light');
+}
+
 export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
   const systemColorScheme = useColorScheme();
   const [themeMode, setThemeModeState] = useState<ThemeMode>('System');
 
   useEffect(() => {
+    let cancelled = false;
     AsyncStorage.getItem('themeMode').then((value) => {
-      if (value) {
-        setThemeModeState(value as ThemeMode);
+      if (cancelled) return;
+      if (value === 'System' || value === 'Light' || value === 'Dark') {
+        setThemeModeState(value);
       }
-    });
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const setThemeMode = async (mode: ThemeMode) => {
+  useEffect(() => {
+    applyNativeColorScheme(themeMode);
+  }, [themeMode]);
+
+  const setThemeMode = useCallback((mode: ThemeMode) => {
     setThemeModeState(mode);
-    await AsyncStorage.setItem('themeMode', mode);
-  };
+    void AsyncStorage.setItem('themeMode', mode).catch(() => {});
+  }, []);
 
   const isDark = themeMode === 'System' ? systemColorScheme === 'dark' : themeMode === 'Dark';
   const colors = isDark ? Colors.dark : Colors.light;
 
+  const value = useMemo(
+    () => ({ themeMode, setThemeMode, colors, isDark }),
+    [themeMode, setThemeMode, colors, isDark],
+  );
+
   return (
-    <ThemeContext.Provider value={{ themeMode, setThemeMode, colors, isDark }}>
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

@@ -9,22 +9,16 @@ const path = require('path');
 
 const DEFAULT_SHORTCUTS = [
   {
+    id: 'sync',
+    shortLabel: '立即同步',
+    longLabel: '立即同步',
+    data: 'tiez://sync-now',
+  },
+  {
     id: 'scanner',
-    shortLabel: '文件传输',
-    longLabel: '开启文件快传',
+    shortLabel: '互传',
+    longLabel: '互传',
     data: 'tiez://scanner',
-  },
-  {
-    id: 'pull',
-    shortLabel: '获取内容',
-    longLabel: '获取 PC 端内容',
-    data: 'tiez://sync-pull',
-  },
-  {
-    id: 'push',
-    shortLabel: '同步内容',
-    longLabel: '同步剪贴板到 PC',
-    data: 'tiez://sync-push',
   },
 ];
 

@@ -3,12 +3,20 @@ import { Platform } from 'react-native';
 
 type KeyboardModule = {
   appGroupStatus?(): Promise<'ok' | 'missingConfig' | 'unavailable'>;
+  getPasteboardState?(): Promise<{ changeCount: number; hasStrings: boolean }>;
   isHistoryEnabled(): Promise<boolean>;
+  readClipboardHistory?(): Promise<string>;
   writeHistory(items: string[]): Promise<void>;
   writeClipboardHistory?(items: string): Promise<void>;
   disableHistory(): Promise<void>;
   isAutoRefreshEnabled(): Promise<boolean>;
   setAutoRefresh(settings: string | null): Promise<void>;
+  isKeyboardAdded?(): Promise<boolean>;
+  isKeyboardSelected?(): Promise<boolean>;
+  openKeyboardSettings?(): Promise<void>;
+  showInputMethodPicker?(): Promise<void>;
+  isAutoSwitchBackEnabled?(): Promise<boolean>;
+  setAutoSwitchBack?(enabled: boolean): Promise<void>;
 };
 
 type KeyboardWebDAVConnection = {
@@ -20,7 +28,7 @@ type KeyboardWebDAVConnection = {
   deviceID: string;
 };
 
-const keyboard = Platform.OS === 'ios'
+const keyboard = Platform.OS === 'ios' || Platform.OS === 'android'
   ? requireOptionalNativeModule<KeyboardModule>('TieZKeyboard')
   : null;
 
@@ -55,9 +63,78 @@ export async function keyboardAppGroupStatus() {
   return await keyboard?.appGroupStatus?.().catch(() => 'ok' as const) ?? 'ok';
 }
 
+/**
+ * Reads iOS UIPasteboard changeCount + hasStrings without triggering the
+ * iOS 16+ system paste permission banner. Returns null on Android or older builds.
+ */
+export async function getIosPasteboardState(): Promise<{ changeCount: number; hasStrings: boolean } | null> {
+  if (Platform.OS !== 'ios' || !keyboard?.getPasteboardState) return null;
+  try {
+    return await keyboard.getPasteboardState();
+  } catch {
+    return null;
+  }
+}
+
+export async function isAndroidKeyboardAdded(): Promise<boolean> {
+  if (Platform.OS !== 'android' || !keyboard?.isKeyboardAdded) return false;
+  try {
+    return await keyboard.isKeyboardAdded();
+  } catch {
+    return false;
+  }
+}
+
+export async function isAndroidKeyboardSelected(): Promise<boolean> {
+  if (Platform.OS !== 'android' || !keyboard?.isKeyboardSelected) return false;
+  try {
+    return await keyboard.isKeyboardSelected();
+  } catch {
+    return false;
+  }
+}
+
+export async function openAndroidKeyboardSettings(): Promise<void> {
+  if (Platform.OS !== 'android' || !keyboard?.openKeyboardSettings) return;
+  await keyboard.openKeyboardSettings();
+}
+
+export async function showAndroidInputMethodPicker(): Promise<void> {
+  if (Platform.OS !== 'android' || !keyboard?.showInputMethodPicker) return;
+  await keyboard.showInputMethodPicker();
+}
+
+export async function isAndroidKeyboardAutoSwitchBackEnabled(): Promise<boolean> {
+  if (Platform.OS !== 'android' || !keyboard?.isAutoSwitchBackEnabled) return true;
+  try {
+    return await keyboard.isAutoSwitchBackEnabled();
+  } catch {
+    return true;
+  }
+}
+
+export async function setAndroidKeyboardAutoSwitchBack(enabled: boolean): Promise<void> {
+  if (Platform.OS !== 'android' || !keyboard?.setAutoSwitchBack) return;
+  await keyboard.setAutoSwitchBack(enabled);
+}
+
 export async function isKeyboardClipboardEnabled() {
   await writes;
   return await keyboard?.isHistoryEnabled() ?? false;
+}
+
+/** Items currently shown by the keyboard (remote pull cache or published history). */
+export async function readKeyboardClipboardHistory(): Promise<KeyboardClipboardItem[]> {
+  await writes;
+  if (!keyboard?.readClipboardHistory) return [];
+  try {
+    if (!(await keyboard.isHistoryEnabled())) return [];
+    const raw = await keyboard.readClipboardHistory();
+    const parsed = JSON.parse(raw) as KeyboardClipboardItem[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function isKeyboardAutoRefreshEnabled() {
