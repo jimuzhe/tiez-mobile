@@ -1,5 +1,5 @@
-import { useEffect, useMemo } from 'react';
-import { Linking, Platform } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Linking, Platform, View } from 'react-native';
 import {
   createNavigationContainerRef,
   DarkTheme,
@@ -13,6 +13,7 @@ import { createNativeBottomTabNavigator } from '@bottom-tabs/react-navigation';
 import { StatusBar } from 'expo-status-bar';
 
 import HomeScreen from '../screens/HomeScreen';
+import KeyboardOnboardingScreen from '../screens/KeyboardOnboardingScreen';
 import UploadSheet from '../screens/UploadSheet';
 import RecordDetailSheet from '../screens/RecordDetailSheet';
 import type { HomeRecord } from '../lib/records';
@@ -28,6 +29,7 @@ import {
   emitDeepLinkAction,
   parseDeepLinkAction,
 } from '../lib/deepLinkActions';
+import { markKeyboardOnboardingSeen, resolveInitialKeyboardOnboarding } from '../lib/onboarding';
 
 export type HomeStackParamList = {
   Records: undefined;
@@ -40,6 +42,7 @@ export type TabParamList = {
 };
 
 export type RootStackParamList = {
+  KeyboardOnboarding: undefined;
   Tabs: NavigatorScreenParams<TabParamList> | undefined;
   /** `text` prefills the box (from the "刚复制" bar); empty from ＋. */
   Upload: { text?: string } | undefined;
@@ -170,12 +173,23 @@ const linking: LinkingOptions<RootStackParamList> = {
 export default function AppNavigator() {
   const { colors, isDark } = useTheme();
   const { triggerHaptic } = useHaptics();
+  const [showOnboarding, setShowOnboarding] = useState<boolean | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const dispatchAction = (action: 'sync') => {
       triggerHaptic();
+      void markKeyboardOnboardingSeen();
       if (navigationRef.isReady()) {
-        navigationRef.navigate('Tabs', { screen: 'Home', params: { screen: 'Records' } });
+        const current = navigationRef.getCurrentRoute()?.name;
+        if (current === 'KeyboardOnboarding') {
+          navigationRef.reset({
+            index: 0,
+            routes: [{ name: 'Tabs', params: { screen: 'Home', params: { screen: 'Records' } } }],
+          });
+        } else {
+          navigationRef.navigate('Tabs', { screen: 'Home', params: { screen: 'Records' } });
+        }
       }
       emitDeepLinkAction(action);
     };
@@ -184,11 +198,18 @@ export default function AppNavigator() {
       const action = parseDeepLinkAction(url);
       if (action) dispatchAction(action);
     });
-    void Linking.getInitialURL().then((url) => {
-      const action = consumeInitialDeepLinkUrl(url);
-      if (action) dispatchAction(action);
-    });
-    return () => sub.remove();
+    void Linking.getInitialURL()
+      .catch(() => null)
+      .then(async (url) => {
+        const shouldShow = await resolveInitialKeyboardOnboarding(Boolean(url));
+        if (!cancelled) setShowOnboarding(shouldShow);
+        const action = consumeInitialDeepLinkUrl(url);
+        if (action) dispatchAction(action);
+      });
+    return () => {
+      cancelled = true;
+      sub.remove();
+    };
   }, [triggerHaptic]);
 
   const navigationTheme = useMemo(() => ({
@@ -203,10 +224,26 @@ export default function AppNavigator() {
     },
   }), [colors, isDark]);
 
+  if (showOnboarding === null) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <StatusBar style={isDark ? 'light' : 'dark'} translucent />
+      </View>
+    );
+  }
+
   return (
     <NavigationContainer ref={navigationRef} linking={linking} theme={navigationTheme}>
       <StatusBar style={isDark ? 'light' : 'dark'} translucent />
-      <RootStack.Navigator screenOptions={{ headerShown: false }}>
+      <RootStack.Navigator
+        initialRouteName={showOnboarding ? 'KeyboardOnboarding' : 'Tabs'}
+        screenOptions={{ headerShown: false }}
+      >
+        <RootStack.Screen
+          name="KeyboardOnboarding"
+          component={KeyboardOnboardingScreen}
+          options={{ animation: 'fade' }}
+        />
         <RootStack.Screen name="Tabs" component={Tabs} />
         <RootStack.Screen
           name="Upload"

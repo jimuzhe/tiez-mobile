@@ -1,0 +1,472 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Alert,
+  AppState,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useTheme } from '../theme/ThemeContext';
+import { useHaptics } from '../context/HapticContext';
+import { FontSize, Radius, Space } from '../theme/tokens';
+import {
+  isAndroidKeyboardAdded,
+  isAndroidKeyboardSelected,
+  openAndroidKeyboardSettings,
+  setKeyboardClipboardEnabled,
+  showAndroidInputMethodPicker,
+} from '../lib/keyboardClipboard';
+import { markKeyboardOnboardingSeen } from '../lib/onboarding';
+import { KeyboardEnablePreview, KeyboardSwitchHint } from '../components/KeyboardVisualPreview';
+import type { RootStackParamList } from '../navigation/AppNavigator';
+
+type Props = NativeStackScreenProps<RootStackParamList, 'KeyboardOnboarding'>;
+
+const IS_ANDROID = Platform.OS === 'android';
+const IS_IOS = Platform.OS === 'ios';
+
+/**
+ * First-launch keyboard onboarding modeled after WeType / Sogou:
+ * single-focus 2-step flow with native toggle illustrations and automatic
+ * progression once the user returns from system settings.
+ */
+export default function KeyboardOnboardingScreen({ navigation }: Props) {
+  const { colors } = useTheme();
+  const { triggerHaptic } = useHaptics();
+  const insets = useSafeAreaInsets();
+
+  const [step, setStep] = useState<1 | 2>(1);
+  const [testValue, setTestValue] = useState('');
+  const [androidSelected, setAndroidSelected] = useState(false);
+
+  const openedSettingsRef = useRef(false);
+  const inputRef = useRef<TextInput>(null);
+  const pickerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const refreshAndroidStatus = useCallback(async () => {
+    if (!IS_ANDROID) return;
+    const [added, selected] = await Promise.all([
+      isAndroidKeyboardAdded().catch(() => false),
+      isAndroidKeyboardSelected().catch(() => false),
+    ]);
+    setAndroidSelected(selected);
+    if (added) {
+      setStep(2);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (IS_ANDROID) {
+      void refreshAndroidStatus();
+    }
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      if (IS_ANDROID) {
+        void refreshAndroidStatus();
+      } else if (openedSettingsRef.current) {
+        openedSettingsRef.current = false;
+        setStep(2);
+      }
+    });
+    const kbSub = IS_ANDROID ? Keyboard.addListener('keyboardDidShow', () => void refreshAndroidStatus()) : null;
+    return () => {
+      appSub.remove();
+      kbSub?.remove();
+      if (pickerTimerRef.current) clearTimeout(pickerTimerRef.current);
+      if (recheckTimerRef.current) clearTimeout(recheckTimerRef.current);
+    };
+  }, [refreshAndroidStatus]);
+
+  const finish = async () => {
+    triggerHaptic('light');
+    await markKeyboardOnboardingSeen();
+    navigation.replace('Tabs');
+  };
+
+  const handleOpenSettings = async () => {
+    triggerHaptic();
+    openedSettingsRef.current = true;
+    try {
+      await setKeyboardClipboardEnabled(true);
+    } catch {
+      // Best-effort: never block opening system settings.
+    }
+    if (IS_ANDROID) {
+      openAndroidKeyboardSettings().catch(() => {
+        Alert.alert('无法打开系统设置', '请手动前往系统「语言与输入法」勾选「TieZ 剪贴板」。');
+      });
+    } else {
+      void Linking.openSettings();
+    }
+  };
+
+  const handlePickAndroidKeyboard = () => {
+    triggerHaptic();
+    inputRef.current?.focus();
+    if (pickerTimerRef.current) clearTimeout(pickerTimerRef.current);
+    pickerTimerRef.current = setTimeout(() => {
+      void showAndroidInputMethodPicker();
+      if (recheckTimerRef.current) clearTimeout(recheckTimerRef.current);
+      recheckTimerRef.current = setTimeout(() => void refreshAndroidStatus(), 900);
+    }, 180);
+  };
+
+  const tryReady = testValue.trim().length > 0 || (IS_ANDROID && androidSelected);
+
+  return (
+    <KeyboardAvoidingView
+      behavior={IS_IOS ? 'padding' : undefined}
+      style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}
+    >
+      <View style={styles.topBar}>
+        <View style={styles.topSide}>
+          {step === 2 ? (
+            <Pressable
+              onPress={() => {
+                triggerHaptic('light');
+                setStep(1);
+              }}
+              hitSlop={12}
+              accessibilityRole="button"
+              style={styles.backBtn}
+            >
+              <Feather name="chevron-left" size={18} color={colors.secondaryText} />
+              <Text style={[styles.topActionText, { color: colors.secondaryText }]}>上一步</Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        <View style={styles.dots} accessible accessibilityLabel={`第 ${step} 步，共 2 步`}>
+          {[1, 2].map((n) => {
+            const active = step === n;
+            return (
+              <View
+                key={n}
+                style={[
+                  styles.dot,
+                  active ? styles.dotActive : undefined,
+                  { backgroundColor: active ? colors.accent : colors.fill },
+                ]}
+              />
+            );
+          })}
+        </View>
+
+        <View style={[styles.topSide, styles.topSideRight]}>
+          <Pressable
+            onPress={() => void finish()}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="跳过引导"
+            style={styles.skipBtn}
+          >
+            <Text style={[styles.topActionText, { color: colors.secondaryText }]}>跳过</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
+        {step === 1 ? (
+          <View style={styles.stepBody}>
+            <View style={styles.hero}>
+              <Image source={require('../../assets/icon.png')} style={styles.appIcon} />
+              <Text style={[styles.title, { color: colors.text }]}>开启 TieZ 键盘</Text>
+              <Text style={[styles.subtitle, { color: colors.secondaryText }]}>
+                {IS_IOS
+                  ? '点「键盘」，打开以下两个开关'
+                  : '在系统输入法中勾选「TieZ 剪贴板」'}
+              </Text>
+            </View>
+
+            <View style={styles.previewWrap}>
+              <KeyboardEnablePreview />
+            </View>
+          </View>
+        ) : (
+          <View style={styles.stepBody}>
+            <View style={styles.heroCompact}>
+              <Text style={[styles.title, { color: colors.text }]}>切到 TieZ 试一试</Text>
+              <Text style={[styles.subtitle, { color: colors.secondaryText }]}>
+                {IS_IOS
+                  ? '点下方输入框，按左下角地球图标切换'
+                  : '切到「TieZ 剪贴板」，点击记录即可粘贴'}
+              </Text>
+            </View>
+
+            <View style={[styles.tryCard, { backgroundColor: colors.panel }]}>
+              <View style={styles.testBoxWrap}>
+                <TextInput
+                  ref={inputRef}
+                  value={testValue}
+                  onChangeText={setTestValue}
+                  onFocus={() => void refreshAndroidStatus()}
+                  placeholder="点这里试试粘贴…"
+                  placeholderTextColor={colors.mutedText}
+                  multiline
+                  style={[styles.testInput, { color: colors.text, backgroundColor: colors.fill }]}
+                />
+                {testValue.length > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      triggerHaptic('light');
+                      setTestValue('');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="清空试贴内容"
+                    hitSlop={8}
+                    style={styles.clearBtn}
+                  >
+                    <Feather name="x-circle" size={18} color={colors.mutedText} />
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {tryReady ? (
+                <View style={styles.readyRow}>
+                  <Feather name="check-circle" size={16} color={colors.success} />
+                  <Text style={[styles.readyText, { color: colors.success }]}>已就绪，可以开始使用了</Text>
+                </View>
+              ) : null}
+
+              {IS_ANDROID ? (
+                <Pressable
+                  onPress={handlePickAndroidKeyboard}
+                  accessibilityRole="button"
+                  android_ripple={{ color: colors.fill }}
+                  style={({ pressed }) => [
+                    styles.secondaryBtn,
+                    { backgroundColor: colors.fill },
+                    pressed && IS_IOS && styles.pressed,
+                  ]}
+                >
+                  <Feather name="globe" size={16} color={colors.text} />
+                  <Text style={[styles.secondaryBtnText, { color: colors.text }]}>选择「TieZ 剪贴板」</Text>
+                </Pressable>
+              ) : null}
+
+              <KeyboardSwitchHint />
+            </View>
+          </View>
+        )}
+      </ScrollView>
+
+      <View
+        style={[
+          styles.footer,
+          { paddingBottom: Math.max(insets.bottom, 16) + 8, backgroundColor: colors.background },
+        ]}
+      >
+        {step === 1 ? (
+          <>
+            <Pressable
+              onPress={() => void handleOpenSettings()}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.primaryBtn,
+                { backgroundColor: colors.accent },
+                pressed && IS_IOS && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>
+                {IS_ANDROID ? '前往系统启用' : '前往设置开启'}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                triggerHaptic('light');
+                setStep(2);
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              style={styles.subAction}
+            >
+              <Text style={[styles.subActionText, { color: colors.secondaryText }]}>已开启，去试一试</Text>
+            </Pressable>
+          </>
+        ) : (
+          <Pressable
+            onPress={() => void finish()}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              { backgroundColor: colors.accent },
+              pressed && IS_IOS && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>
+              {tryReady ? '完成，开始使用' : '开始使用'}
+            </Text>
+          </Pressable>
+        )}
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Space.page,
+    height: 44,
+  },
+  topSide: {
+    width: 80,
+    alignItems: 'flex-start',
+  },
+  topSideRight: {
+    alignItems: 'flex-end',
+  },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: 6,
+  },
+  skipBtn: {
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+  },
+  topActionText: {
+    fontSize: 15,
+  },
+  dots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: Radius.pill,
+  },
+  dotActive: {
+    width: 18,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: Space.page + 4,
+    paddingVertical: 20,
+  },
+  stepBody: {
+    gap: 28,
+  },
+  hero: {
+    alignItems: 'center',
+    gap: 10,
+  },
+  heroCompact: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  appIcon: {
+    width: 58,
+    height: 58,
+    borderRadius: 15,
+    marginBottom: 4,
+  },
+  title: {
+    fontSize: 26,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    textAlign: 'center',
+  },
+  subtitle: {
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: 'center',
+  },
+  previewWrap: {
+    width: '100%',
+  },
+  tryCard: {
+    borderRadius: Radius.sheet,
+    padding: 16,
+    gap: 12,
+  },
+  testBoxWrap: {
+    position: 'relative',
+  },
+  testInput: {
+    borderRadius: Radius.list,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    paddingRight: 36,
+    minHeight: 84,
+    fontSize: FontSize.body,
+    textAlignVertical: 'top',
+  },
+  clearBtn: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    padding: 4,
+  },
+  readyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  readyText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  secondaryBtn: {
+    height: 44,
+    borderRadius: Radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  secondaryBtnText: {
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  footer: {
+    paddingHorizontal: Space.page + 4,
+    paddingTop: 12,
+    gap: 10,
+  },
+  primaryBtn: {
+    height: 50,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryBtnText: {
+    fontSize: FontSize.body,
+    fontWeight: '600',
+  },
+  subAction: {
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  subActionText: {
+    fontSize: 14,
+  },
+  pressed: {
+    transform: [{ scale: 0.98 }],
+  },
+});

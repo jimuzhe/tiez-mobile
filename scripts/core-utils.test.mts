@@ -8,6 +8,7 @@ import {
   parseDeepLinkAction,
 } from '../src/lib/deepLinkActions.ts';
 import { filterRecords, isImageUri, mergeRecords, splitPinned } from '../src/lib/records.ts';
+import { shouldShowKeyboardOnboarding } from '../src/lib/onboardingCore.ts';
 
 // 1. Base64 UTF-8 (Chinese / accented credentials & URL-safe decoding)
 const utf8Cred = '用户:密码@é🚀';
@@ -85,5 +86,11 @@ assert.equal(pinned[0].id, 'r1');
 assert.equal(recent.length, 2);
 assert.equal(filterRecords(merged, { filter: 'link', query: '', tag: null }).length, 1);
 assert.equal(filterRecords(merged, { filter: 'all', query: '', tag: 'work' }).length, 1);
+
+// 5. First-launch keyboard onboarding gating
+assert.equal(shouldShowKeyboardOnboarding({ available: true, seen: false, hasInitialDeepLink: false }), true);
+assert.equal(shouldShowKeyboardOnboarding({ available: true, seen: true, hasInitialDeepLink: false }), false);
+assert.equal(shouldShowKeyboardOnboarding({ available: false, seen: false, hasInitialDeepLink: false }), false);
+assert.equal(shouldShowKeyboardOnboarding({ available: true, seen: false, hasInitialDeepLink: true }), false);
 
 console.log('core utils ok');
