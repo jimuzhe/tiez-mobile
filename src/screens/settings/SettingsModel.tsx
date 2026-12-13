@@ -24,7 +24,6 @@ import {
   isAndroidKeyboardAutoSwitchBackEnabled,
   isKeyboardAutoRefreshEnabled,
   isKeyboardClipboardEnabled,
-  KEYBOARD_APP_GROUP,
   keyboardAppGroupStatus,
   keyboardClipboardAvailable,
   openAndroidKeyboardSettings,
@@ -202,8 +201,7 @@ function useSettingsState() {
       if (Platform.OS === 'ios' && groupStatus !== 'ok') {
         Alert.alert(
           '无法开启键盘历史',
-          `这个安装包的签名里没有 App Group「${KEYBOARD_APP_GROUP}」，TieZ 和键盘无法共享记录。` +
-            '请用包含这个 App Group 的签名重新安装（TieZ 和「剪贴板」键盘都需要）。',
+          '当前安装包签名未包含 App Group 权限，TieZ 和键盘无法共享记录。\n\n免费 Apple ID 自签不支持 App Group，请使用带 App Group 权限的证书重新签名（主应用和「剪贴板」键盘需使用同一 App Group），或通过巨魔安装。',
         );
       } else {
         Alert.alert('键盘历史设置失败', error instanceof Error && error.message ? error.message : '请重新打开 TieZ 后再试一次。');
@@ -283,7 +281,7 @@ function useSettingsState() {
   const cloudSyncSummary = useMemo(() => {
     if (!syncSettings) return '';
     const parts = [isWebDavConfigured(syncSettings) && 'WebDAV', isMqttConfigured(syncSettings) && 'MQTT'].filter(Boolean);
-    return parts.length ? `${parts.join(' + ')} · 已设置` : '未设置';
+    return parts.length ? parts.join(' + ') : '未设置';
   }, [syncSettings]);
 
   return useMemo(() => ({

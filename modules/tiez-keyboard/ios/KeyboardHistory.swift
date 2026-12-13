@@ -47,11 +47,70 @@ struct KeyboardHistory: Codable {
   static let htmlLimit = 2 * 1024 * 1024
   static let imageLimit = 8 * 1024 * 1024
 
+  private static let resolvedGroup: String? = {
+    for candidate in candidateAppGroups() {
+      if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: candidate) != nil {
+        return candidate
+      }
+    }
+    return nil
+  }()
+
+  static func resolvedAppGroup() -> String? {
+    resolvedGroup
+  }
+
   static func appGroup() throws -> String {
-    guard let group = Bundle.main.object(forInfoDictionaryKey: "TieZKeyboardAppGroup") as? String else {
+    guard let group = resolvedAppGroup() else {
       throw CocoaError(.fileNoSuchFile)
     }
     return group
+  }
+
+  private static func candidateAppGroups() -> [String] {
+    var result: [String] = []
+    var seen = Set<String>()
+    func append(_ raw: String?) {
+      guard let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !value.isEmpty,
+            seen.insert(value).inserted else { return }
+      result.append(value)
+    }
+
+    // 1. Configured default in Info.plist (official / TrollStore / matching Xcode builds).
+    append(Bundle.main.object(forInfoDictionaryKey: "TieZKeyboardAppGroup") as? String)
+
+    // 2. AltStore / SideStore rewritten App Groups in Info.plist.
+    if let altGroups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {
+      altGroups.forEach { append($0) }
+    }
+
+    // 3. Provisioning profile entitlements (p12 resigners like ESign / Feather / Sideloadly / Xcode).
+    let ordered = provisioningProfileAppGroups().sorted { lhs, rhs in
+      let lTiez = lhs.localizedCaseInsensitiveContains("tiez")
+      let rTiez = rhs.localizedCaseInsensitiveContains("tiez")
+      if lTiez != rTiez { return lTiez }
+      return lhs < rhs
+    }
+    ordered.forEach { append($0) }
+
+    return result
+  }
+
+  private static func provisioningProfileAppGroups() -> [String] {
+    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+          let data = try? Data(contentsOf: url),
+          let start = data.range(of: Data("<plist".utf8)),
+          let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex) else {
+      return []
+    }
+    let plistData = data[start.lowerBound..<end.upperBound]
+    guard let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+          let entitlements = plist["Entitlements"] as? [String: Any],
+          let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+      return []
+    }
+    return groups
   }
 
   static func fileURL(_ name: String = "history.json") throws -> URL {

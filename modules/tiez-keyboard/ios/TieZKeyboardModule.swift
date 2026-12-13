@@ -10,10 +10,11 @@ public final class TieZKeyboardModule: Module {
     // (the app's Info.plist has no group name) or "unavailable" (the build
     // isn't signed with that App Group, so iOS gives no shared folder).
     AsyncFunction("appGroupStatus") { () -> String in
-      guard let group = Bundle.main.object(forInfoDictionaryKey: "TieZKeyboardAppGroup") as? String else {
-        return "missingConfig"
+      if KeyboardHistory.resolvedAppGroup() != nil {
+        return "ok"
       }
-      return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) == nil ? "unavailable" : "ok"
+      let hasConfigured = (Bundle.main.object(forInfoDictionaryKey: "TieZKeyboardAppGroup") as? String) != nil
+      return hasConfigured ? "unavailable" : "missingConfig"
     }
 
     // Reading changeCount and hasStrings never triggers the iOS 16+ system paste banner.
