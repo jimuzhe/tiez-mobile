@@ -151,7 +151,7 @@ export default function CloudSyncSettings() {
 
   return (
     <SettingsPage>
-      <Group title="WebDAV" footer="用来同步记录：电脑和手机都连同一个 WebDAV，记录页会显示电脑上复制过的内容。">
+      <Group title="WebDAV">
         <FormBlock>
           <SecondaryButton icon="camera" label="扫码导入电脑 WebDAV 配置" onPress={() => openScanner('webdav')} />
           <Field label="服务器地址" value={webdav.webdavUrl} onChangeText={setWebdavField('webdavUrl')} placeholder="https://dav.example.com" />
@@ -176,7 +176,7 @@ export default function CloudSyncSettings() {
         </FormBlock>
       </Group>
 
-      <Group title="MQTT" footer="可选：推送到电脑时更快。在「推送方式」里选择 MQTT 后使用。">
+      <Group title="MQTT" footer="可选，推送到电脑更快。">
         <FormBlock>
           <SecondaryButton icon="camera" label="扫码导入电脑 MQTT 配置" onPress={() => openScanner('mqtt')} />
           <Field label="服务器地址 (Host)" value={mqtt.mqttServer} onChangeText={setMqttField('mqttServer')} placeholder="broker.emqx.io" />
@@ -256,8 +256,7 @@ export default function CloudSyncSettings() {
       >
         <QrScanner
           title={scanKind === 'mqtt' ? '扫码导入 MQTT 配置' : '扫码导入 WebDAV 配置'}
-          hint={`在电脑上打开 TieZ 设置里的 ${scanKind === 'mqtt' ? 'MQTT' : 'WebDAV'} 配置二维码\n对准屏幕扫描`}
-          bullets={['导入后会自动保存，可在这里再修改']}
+          hint={`打开电脑端 TieZ 设置中的 ${scanKind === 'mqtt' ? 'MQTT' : 'WebDAV'} 二维码扫描`}
           active={scanKind !== null}
           onScan={onScan}
           onClose={() => setScanKind(null)}

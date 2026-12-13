@@ -58,8 +58,8 @@ export default function ScanView({ bottomInset, onScanned, staleDeviceLabel, ret
   return (
     <QrScanner
       title="扫码连接电脑"
-      hint={'在电脑上打开 TieZ 的「局域网互传」\n扫描屏幕上的二维码'}
-      bullets={['手机和电脑需要连同一个 Wi-Fi', '连上后，下次打开会直接进入传输页面']}
+      hint={'打开电脑端「局域网互传」扫描二维码'}
+      bullets={['手机和电脑需要连接同一 Wi-Fi']}
       active={focused}
       bottomInset={bottomInset}
       onScan={onScanned}

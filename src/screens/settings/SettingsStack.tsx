@@ -44,7 +44,7 @@ export default function SettingsStack() {
         <Stack.Screen name="CloudSync" component={CloudSyncSettings} options={{ title: '云端同步' }} />
         <Stack.Screen name="EncryptionSettings" component={EncryptionSettings} options={{ title: '端到端加密' }} />
         <Stack.Screen name="AboutSettings" component={AboutSettings} options={{ title: '关于 TieZ' }} />
-        <Stack.Screen name="KeyboardGuide" component={KeyboardGuide} options={{ title: '键盘启用引导' }} />
+        <Stack.Screen name="KeyboardGuide" component={KeyboardGuide} options={{ title: '添加键盘引导' }} />
       </Stack.Navigator>
     </SettingsProvider>
   );

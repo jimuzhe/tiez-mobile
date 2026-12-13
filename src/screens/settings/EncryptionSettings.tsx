@@ -23,7 +23,7 @@ export default function EncryptionSettings() {
 
   return (
     <SettingsPage>
-      <Group footer="开启后，推送到电脑的内容和 WebDAV 同步文件会先在手机上加密，服务器只能看到密文。密钥必须和电脑端一致：扫描电脑端的配置二维码会自动导入，也可以把电脑上显示的密钥粘贴到这里。">
+      <Group footer="需与电脑端使用同一把密钥，扫码导入配置时会自动填入。">
         <FormBlock>
           <Field
             label="密钥"

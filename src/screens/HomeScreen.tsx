@@ -145,7 +145,7 @@ export default function HomeScreen({ navigation }: Props) {
 
   const onPressStatus = useCallback(() => {
     const status = sync.status;
-    if (status.state === 'unconfigured') navigation.navigate('Settings');
+    if (status.state === 'unconfigured') navigation.navigate('Settings', { screen: 'CloudSync', initial: false });
     else if (status.state === 'error') {
       Alert.alert('同步失败', status.message, [
         { text: '关闭', style: 'cancel' },
@@ -222,12 +222,12 @@ export default function HomeScreen({ navigation }: Props) {
       ) : null}
       {unconfigured ? (
         <View style={[styles.card, { backgroundColor: colors.panel }]}>
-          <Text style={[styles.cardTitle, { color: colors.text }]}>还没有开启 WebDAV 同步</Text>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>未开启云端同步</Text>
           <Text style={[styles.cardText, { color: colors.secondaryText }]}>
-            在设置里填写 WebDAV 后，这里会显示电脑上复制过的内容。
+            配置 WebDAV 后即可同步电脑剪贴板。
           </Text>
           <Pressable
-            onPress={() => navigation.navigate('Settings')}
+            onPress={() => navigation.navigate('Settings', { screen: 'CloudSync', initial: false })}
             style={({ pressed }) => [styles.cardButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
           >
             <Text style={[styles.cardButtonText, { color: colors.onAccent }]}>去设置</Text>

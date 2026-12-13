@@ -1,9 +1,11 @@
 import { useRef, useEffect } from 'react';
 import { Alert, Platform, Switch, PanResponder, StyleSheet, Text, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { MenuView } from '@react-native-menu/menu';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../../theme/ThemeContext';
 import { useHaptics } from '../../context/HapticContext';
+import { FontSize, Space } from '../../theme/tokens';
 import { keyboardClipboardAvailable } from '../../lib/keyboardClipboard';
 import type { PushStrategy } from '../../lib/sync';
 import { RELEASE_CHANNEL } from '../../lib/updateChecker';
@@ -61,9 +63,15 @@ function HapticSlider() {
     },
   })).current;
 
+  const valueText = hapticLevel === 0 ? '关' : `${hapticLevel} 档`;
+
   return (
     <View style={styles.hapticWrap}>
-      <Text style={[styles.hapticLabel, { color: colors.text }]}>触感反馈</Text>
+      <View style={styles.hapticHeader}>
+        <Feather name="smartphone" size={18} color={colors.secondaryText} style={styles.hapticIcon} />
+        <Text style={[styles.hapticLabel, { color: colors.text }]}>触感反馈</Text>
+        <Text style={[styles.hapticValue, { color: colors.mutedText }]}>{valueText}</Text>
+      </View>
       <View
         ref={trackRef}
         accessible
@@ -107,20 +115,19 @@ function HapticSlider() {
 
 export default function SettingsHome({ navigation }: Props) {
   const { themeMode, setThemeMode, colors, isDark } = useTheme();
-  const { hapticLevel, triggerHaptic } = useHaptics();
+  const { triggerHaptic } = useHaptics();
   const s = useSettings();
   useRefreshCacheSizeOnFocus();
   const sync = s.syncSettings;
   const menuTheme = isDark ? 'dark' : 'light';
   const keyboardBusy = s.isTogglingKeyboard || s.isSaving;
-  const hapticFooter = hapticLevel === 0 ? '已关闭触感反馈。' : `当前强度：${hapticLevel} 档。向左拖到「关」可关闭。`;
 
   const handleToggleKeyboardHistory = async (enabled: boolean) => {
     const ok = await s.toggleKeyboardHistory(enabled);
     if (ok && enabled && Platform.OS === 'android' && s.androidKeyboardAdded === false) {
       Alert.alert(
         '还差一步启用系统键盘',
-        '已在 TieZ 内开启键盘历史。需要前往系统输入法设置勾选「TieZ 剪贴板」后才能切出使用。',
+        '前往系统输入法设置勾选「TieZ 剪贴板」后即可切换使用。',
         [
           { text: '稍后', style: 'cancel' },
           { text: '前往引导', onPress: () => navigation.navigate('KeyboardGuide') },
@@ -137,7 +144,7 @@ export default function SettingsHome({ navigation }: Props) {
           shouldOpenOnLongPress={false}
           isAnchoredToRight
           themeVariant={menuTheme}
-          title="推送到电脑时使用"
+          title="推送方式"
           onPressAction={({ nativeEvent }) => {
             triggerHaptic('selection');
             void s.updateField('pushStrategy', nativeEvent.event as PushStrategy, { persist: true });
@@ -164,17 +171,19 @@ export default function SettingsHome({ navigation }: Props) {
             />
           }
         />
+        {s.hasSavedE2eKey ? (
+          <Row
+            icon="lock"
+            label="端到端加密"
+            value={s.e2eFingerprint ? '已开启' : '未开启'}
+            chevron
+            onPress={() => navigation.navigate('EncryptionSettings')}
+          />
+        ) : null}
       </Group>
 
       {keyboardClipboardAvailable ? (
-        <Group
-          title="键盘"
-          footer={
-            Platform.OS === 'android'
-              ? '在系统「语言与输入法」中启用「TieZ 剪贴板」，输入时点击键盘切换图标即可切出。开启「键盘自动拉取」后，切到键盘即从你配置的 WebDAV 更新记录。'
-              : '在系统「设置 → 通用 → 键盘 → 键盘」添加「TieZ - 剪贴板」。开启「键盘自动拉取」和系统的「允许完全访问」后，切到键盘即从你配置的 WebDAV 更新记录。'
-          }
-        >
+        <Group title="键盘">
           <Row
             icon="clipboard"
             label="键盘剪贴板历史"
@@ -220,15 +229,13 @@ export default function SettingsHome({ navigation }: Props) {
           ) : null}
           <Row
             icon="compass"
-            label="键盘启用引导"
+            label="添加键盘引导"
             value={
-              Platform.OS === 'android'
-                ? s.androidKeyboardAdded === null
-                  ? ''
-                  : s.androidKeyboardAdded
-                    ? '已启用'
-                    : '去开启'
-                : '查看步骤'
+              Platform.OS === 'android' && s.androidKeyboardAdded !== null
+                ? s.androidKeyboardAdded
+                  ? '已启用'
+                  : '去开启'
+                : undefined
             }
             chevron
             onPress={() => {
@@ -239,7 +246,7 @@ export default function SettingsHome({ navigation }: Props) {
         </Group>
       ) : null}
 
-      <Group title="通用" footer={hapticFooter}>
+      <Group title="通用">
         <MenuView
           shouldOpenOnLongPress={false}
           isAnchoredToRight
@@ -253,22 +260,7 @@ export default function SettingsHome({ navigation }: Props) {
           <Row icon="sun" label="外观" value={THEME_OPTIONS.find((o) => o.id === themeMode)?.title} chevron />
         </MenuView>
         <HapticSlider />
-      </Group>
-
-      <Group title="数据与安全">
-        {s.hasSavedE2eKey ? (
-          <Row
-            icon="lock"
-            label="端到端加密"
-            value={s.e2eFingerprint ? '已开启' : '未开启'}
-            chevron
-            onPress={() => navigation.navigate('EncryptionSettings')}
-          />
-        ) : null}
         <Row icon="trash-2" label="清理本地缓存" value={s.cacheSizeLabel} onPress={s.clearCache} />
-      </Group>
-
-      <Group>
         <Row
           icon="info"
           label="关于 TieZ"
@@ -282,9 +274,12 @@ export default function SettingsHome({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  hapticWrap: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 10 },
-  hapticLabel: { fontSize: 16 },
-  hapticTrack: { flexDirection: 'row', height: 36, alignItems: 'center' },
+  hapticWrap: { paddingHorizontal: Space.rowX, paddingTop: 12, paddingBottom: 12, gap: 8 },
+  hapticHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  hapticIcon: { width: 22, textAlign: 'center' },
+  hapticLabel: { flex: 1, fontSize: FontSize.body },
+  hapticValue: { fontSize: 15 },
+  hapticTrack: { flexDirection: 'row', height: 34, alignItems: 'center', marginLeft: 34 },
   hapticCell: { flex: 1, height: '100%', justifyContent: 'center', alignItems: 'center' },
   hapticBar: { height: 8, alignSelf: 'stretch', marginHorizontal: 2 },
   hapticBarStart: { borderTopLeftRadius: 4, borderBottomLeftRadius: 4 },
