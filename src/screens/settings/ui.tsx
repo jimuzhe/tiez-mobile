@@ -1,42 +1,57 @@
-// Settings list building blocks. iOS: inset grouped list (panel, radius 12,
-// hairline separators from the text). Android: plain full-width Material
-// rows. Icons are monochrome line icons; values sit on the right in the
-// muted text role.
+// Settings list building blocks. Both iOS and Android use clean inset grouped
+// surface cards (panel, subtle hairline separators, monochrome line icons,
+// muted right-hand values) for a calm, modern look on both platforms.
 import { Children, Fragment, isValidElement, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useBottomTabBarHeight } from 'react-native-bottom-tabs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
+import { useTabBarInset } from '../../lib/tabBarInset';
 import { DISABLED_OPACITY, FontSize, Radius, Space } from '../../theme/tokens';
 
 const IOS = Platform.OS === 'ios';
 
-/** Scrollable page body; must be the screen's first child for large titles. */
-export function SettingsPage({ children }: { children: ReactNode }) {
+/** Scrollable page body; must be the screen's first child on iOS for large titles. */
+export function SettingsPage({ largeTitle, children }: { largeTitle?: string; children: ReactNode }) {
   const { colors } = useTheme();
-  const tabBarHeight = useBottomTabBarHeight() ?? 0;
+  const insets = useSafeAreaInsets();
+  const tabBarHeight = useTabBarInset();
+  const showAndroidTitle = !IOS && !!largeTitle;
+
   return (
     <ScrollView
       style={{ backgroundColor: colors.background }}
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={{ paddingTop: 8, paddingBottom: (IOS ? 0 : tabBarHeight) + 32 }}
+      contentContainerStyle={{
+        paddingTop: showAndroidTitle ? insets.top + 10 : 8,
+        paddingBottom: (IOS ? 0 : tabBarHeight) + 32,
+      }}
     >
+      {showAndroidTitle ? (
+        <Text style={[styles.androidLargeTitle, { color: colors.text }]}>{largeTitle}</Text>
+      ) : null}
       {children}
     </ScrollView>
   );
 }
 
 export function Group({ title, footer, children }: { title?: string; footer?: ReactNode; children: ReactNode }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const rows = Children.toArray(children).filter(isValidElement);
   return (
     <View style={styles.group}>
       {title ? (
-        <Text style={[styles.groupTitle, { color: IOS ? colors.mutedText : colors.accent }]}>{title}</Text>
+        <Text style={[styles.groupTitle, { color: colors.mutedText }]}>{title}</Text>
       ) : null}
-      <View style={[styles.groupBody, IOS && { backgroundColor: colors.panel }]}>
+      <View
+        style={[
+          styles.groupBody,
+          { backgroundColor: colors.panel },
+          !IOS && isDark && { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+        ]}
+      >
         {rows.map((row, index) => (
           <Fragment key={index}>
             {index > 0 ? <View style={[styles.separator, { backgroundColor: colors.line }]} /> : null}
@@ -79,7 +94,7 @@ export function Row({ icon, label, value, chevron, onPress, right, disabled, des
       disabled={disabled}
       accessibilityRole="button"
       android_ripple={{ color: colors.fill }}
-      style={({ pressed }) => (pressed && IOS ? { backgroundColor: colors.fill } : undefined)}
+      style={({ pressed }) => (pressed ? { backgroundColor: colors.fill } : undefined)}
     >
       {body}
     </Pressable>
@@ -115,7 +130,7 @@ export function PrimaryButton({ label, onPress, busy }: { label: string; onPress
       onPress={onPress}
       disabled={busy}
       accessibilityRole="button"
-      style={({ pressed }) => [styles.primary, { backgroundColor: colors.accent, opacity: busy ? DISABLED_OPACITY : 1 }, pressed && IOS && styles.pressed]}
+      style={({ pressed }) => [styles.primary, { backgroundColor: colors.accent, opacity: busy ? DISABLED_OPACITY : 1 }, pressed && styles.pressed]}
     >
       <Text style={[styles.primaryText, { color: colors.onAccent }]}>{label}</Text>
     </Pressable>
@@ -129,7 +144,7 @@ export function SecondaryButton({ label, icon, onPress }: { label: string; icon?
       onPress={onPress}
       accessibilityRole="button"
       android_ripple={{ color: colors.fill }}
-      style={({ pressed }) => [styles.secondary, { backgroundColor: colors.fill }, pressed && IOS && styles.pressed]}
+      style={({ pressed }) => [styles.secondary, { backgroundColor: colors.fill }, pressed && styles.pressed]}
     >
       {icon ? <Feather name={icon} size={16} color={colors.text} /> : null}
       <Text style={[styles.secondaryText, { color: colors.text }]}>{label}</Text>
@@ -144,20 +159,31 @@ export function Note({ children, tone = 'muted' }: { children: ReactNode; tone?:
 }
 
 const styles = StyleSheet.create({
-  group: { marginBottom: 24 },
+  androidLargeTitle: {
+    fontSize: 30,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    marginHorizontal: Space.page + 2,
+    marginBottom: 18,
+  },
+  group: { marginBottom: 22 },
   groupTitle: {
     fontSize: FontSize.secondary,
-    marginBottom: 6,
-    marginHorizontal: IOS ? Space.page * 2 : Space.page,
-    fontWeight: IOS ? '400' : '600',
+    marginBottom: 8,
+    marginHorizontal: Space.page + 14,
+    fontWeight: '500',
   },
-  groupBody: IOS ? { marginHorizontal: Space.page, borderRadius: Radius.list, overflow: 'hidden' } : {},
-  separator: { height: StyleSheet.hairlineWidth, marginLeft: IOS ? 50 : 56 },
-  footer: { fontSize: FontSize.secondary, lineHeight: 18, marginTop: 8, marginHorizontal: IOS ? Space.page * 2 : Space.page },
+  groupBody: {
+    marginHorizontal: Space.page,
+    borderRadius: IOS ? Radius.list : 16,
+    overflow: 'hidden',
+  },
+  separator: { height: StyleSheet.hairlineWidth, marginLeft: 50 },
+  footer: { fontSize: FontSize.secondary, lineHeight: 18, marginTop: 8, marginHorizontal: Space.page + 14 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: IOS ? 46 : 56,
+    minHeight: IOS ? 46 : 52,
     paddingHorizontal: Space.rowX,
     paddingVertical: Space.rowY,
     gap: 12,

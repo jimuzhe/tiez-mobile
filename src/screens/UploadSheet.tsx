@@ -152,7 +152,7 @@ export default function UploadSheet({ navigation, route }: Props) {
         style={({ pressed }) => [
           styles.primary,
           { backgroundColor: colors.accent, opacity: canSend ? 1 : DISABLED_OPACITY },
-          pressed && Platform.OS === 'ios' && { transform: [{ scale: 0.98 }] },
+          pressed && { transform: [{ scale: 0.98 }] },
         ]}
       >
         {sending ? (

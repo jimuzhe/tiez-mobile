@@ -11,6 +11,7 @@ import {
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createNativeBottomTabNavigator } from '@bottom-tabs/react-navigation';
 import { StatusBar } from 'expo-status-bar';
+import { createAndroidTabNavigator } from './AndroidTabNavigator';
 
 import HomeScreen from '../screens/HomeScreen';
 import KeyboardOnboardingScreen from '../screens/KeyboardOnboardingScreen';
@@ -52,6 +53,7 @@ export type RootStackParamList = {
 const RootStack = createNativeStackNavigator<RootStackParamList>();
 const HomeStack = createNativeStackNavigator<HomeStackParamList>();
 const Tab = createNativeBottomTabNavigator<TabParamList>();
+const AndroidTab = createAndroidTabNavigator<TabParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 // iOS uses SF Symbols so the system styles them (Liquid Glass on iOS 26+,
@@ -96,38 +98,53 @@ function HomeStackScreen() {
       <HomeStack.Screen
         name="Records"
         component={HomeScreen}
-        options={{
-          title: '记录',
-          // Set with the screen, not later from inside it: older iOS sizes the
-          // list's top inset once, and a search bar added afterwards covered
-          // the first rows.
-          headerSearchBarOptions: {
-            placeholder: '搜索',
-            hideWhenScrolling: false,
-            autoCapitalize: 'none',
-            cancelButtonText: '取消',
-            textColor: colors.text,
-            tintColor: colors.text,
-            headerIconColor: colors.mutedText,
-            hintTextColor: colors.mutedText,
-            barTintColor: CLASSIC_IOS ? (isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)') : undefined,
-            onChangeText: (e) => setRecordSearch(e.nativeEvent.text),
-            onCancelButtonPress: () => setRecordSearch(''),
-            onClose: () => setRecordSearch(''),
-          },
-        }}
+        options={
+          Platform.OS === 'android'
+            ? { title: '记录', headerShown: false }
+            : {
+                title: '记录',
+                // Set with the screen, not later from inside it: older iOS sizes the
+                // list's top inset once, and a search bar added afterwards covered
+                // the first rows.
+                headerSearchBarOptions: {
+                  placeholder: '搜索',
+                  hideWhenScrolling: false,
+                  autoCapitalize: 'none',
+                  cancelButtonText: '取消',
+                  textColor: colors.text,
+                  tintColor: colors.text,
+                  headerIconColor: colors.mutedText,
+                  hintTextColor: colors.mutedText,
+                  barTintColor: CLASSIC_IOS ? (isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)') : undefined,
+                  onChangeText: (e) => setRecordSearch(e.nativeEvent.text),
+                  onCancelButtonPress: () => setRecordSearch(''),
+                  onClose: () => setRecordSearch(''),
+                },
+              }
+        }
       />
     </HomeStack.Navigator>
   );
 }
 
 function Tabs() {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const darkChrome = useDarkTabBar() && !HAS_LIQUID_GLASS;
   const { triggerHaptic } = useHaptics();
+
+  if (Platform.OS === 'android') {
+    return (
+      <AndroidTab.Navigator>
+        <AndroidTab.Screen name="Home" component={HomeStackScreen} options={{ title: '记录', featherIcon: 'clipboard' }} />
+        <AndroidTab.Screen name="Scanner" component={ScannerScreen} options={{ title: '互传', featherIcon: 'send' }} />
+        <AndroidTab.Screen name="Settings" component={SettingsStack} options={{ title: '设置', featherIcon: 'settings' }} />
+      </AndroidTab.Navigator>
+    );
+  }
+
   // Liquid Glass already samples what's behind it once Appearance matches the
-  // app theme. Classic iOS / Android need an explicit bar colour or they stay
-  // stuck on the system light material.
+  // app theme. Classic iOS needs an explicit bar colour or it stays stuck on
+  // the system light material.
   const tabBarBackground = darkChrome
     ? '#000000'
     : HAS_LIQUID_GLASS
@@ -139,7 +156,6 @@ function Tabs() {
       tabBarInactiveTintColor={darkChrome ? '#aeaeb2' : colors.secondaryText}
       translucent={darkChrome ? false : undefined}
       tabBarStyle={tabBarBackground ? { backgroundColor: tabBarBackground } : undefined}
-      activeIndicatorColor={Platform.OS === 'android' ? (isDark ? 'rgba(10,132,255,0.24)' : 'rgba(0,122,255,0.14)') : undefined}
       screenListeners={{ tabPress: () => triggerHaptic('light') }}
     >
       <Tab.Screen name="Home" component={HomeStackScreen} options={{ title: '记录', tabBarIcon: tabIcon('Home') }} />

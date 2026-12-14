@@ -20,10 +20,10 @@ import { Feather } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import ImageView from 'react-native-image-viewing';
-import { useBottomTabBarHeight } from 'react-native-bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
+import { useTabBarInset } from '../lib/tabBarInset';
 import { DISABLED_OPACITY, FontSize } from '../theme/tokens';
 import { transferDeviceLabel } from '../lib/transferConnection';
 import { useTransferSession, type TransferMessage } from '../hooks/useTransferSession';
@@ -40,8 +40,7 @@ export default function ScannerScreen() {
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight() ?? 0;
-  const tabBarInset = Platform.OS === 'ios' ? tabBarHeight : 0;
+  const tabBarInset = useTabBarInset();
 
   const [permission, requestPermission] = useCameraPermissions();
   const session = useTransferSession();

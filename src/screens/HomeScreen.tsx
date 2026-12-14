@@ -9,18 +9,20 @@ import {
   type SectionListRenderItemInfo,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { useFocusEffect, type CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { NativeBottomTabScreenProps } from '@bottom-tabs/react-navigation';
 import { Feather } from '@expo/vector-icons';
-import { useBottomTabBarHeight } from 'react-native-bottom-tabs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
 import { FontSize, Radius, Space } from '../theme/tokens';
 import { useHomeSync } from '../hooks/useHomeSync';
-import { useRecordSearch } from '../lib/recordSearch';
+import { setRecordSearch, useRecordSearch } from '../lib/recordSearch';
+import { useTabBarInset } from '../lib/tabBarInset';
 import { filterRecords, splitPinned, type HomeRecord, type RecordFilter } from '../lib/records';
 import { onDeepLinkAction } from '../lib/deepLinkActions';
 import SyncStatusLine from '../components/home/SyncStatusLine';
@@ -47,10 +49,58 @@ type Props = CompositeScreenProps<
 
 const keyExtractor = (item: HomeRecord) => item.id;
 
+function AndroidHomeHeader({
+  showFilter,
+  filter,
+  onFilterChange,
+}: {
+  showFilter: boolean;
+  filter: RecordFilter;
+  onFilterChange: (next: RecordFilter) => void;
+}) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const query = useRecordSearch();
+
+  return (
+    <View style={[styles.androidHeader, { paddingTop: insets.top + 10, backgroundColor: colors.background }]}>
+      <View style={styles.androidTitleRow}>
+        <Text style={[styles.androidTitle, { color: colors.text }]}>记录</Text>
+        {showFilter ? (
+          <TypeFilterMenu variant="pill" value={filter} onChange={onFilterChange} />
+        ) : null}
+      </View>
+      <View style={[styles.androidSearchBox, { backgroundColor: colors.panel, borderColor: colors.line }]}>
+        <Feather name="search" size={16} color={colors.mutedText} />
+        <TextInput
+          value={query}
+          onChangeText={setRecordSearch}
+          placeholder="搜索记录"
+          placeholderTextColor={colors.mutedText}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          style={[styles.androidSearchInput, { color: colors.text }]}
+        />
+        {query.length > 0 ? (
+          <Pressable
+            onPress={() => setRecordSearch('')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="清空搜索"
+          >
+            <Feather name="x-circle" size={16} color={colors.mutedText} />
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
 export default function HomeScreen({ navigation }: Props) {
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
-  const tabBarHeight = useBottomTabBarHeight() ?? 0;
+  const tabBarHeight = useTabBarInset();
   const sync = useHomeSync();
   const toast = useToast();
 
@@ -171,10 +221,11 @@ export default function HomeScreen({ navigation }: Props) {
   const firstLoad = sync.status.state === 'syncing' && sync.records.length === 0;
   const pending = sync.pendingClipboard;
 
-  // iOS content runs under the translucent tab bar; Android lays it out above.
-  const floatBottom = (Platform.OS === 'ios' ? tabBarHeight : 0) + FLOATING_GAP;
+  // Both iOS (translucent/glass tab bar) and Android (floating capsule tab bar)
+  // render list content behind the bottom bar, so lift floating controls above it.
+  const floatBottom = tabBarHeight + FLOATING_GAP;
   const FLOAT_ROW_HEIGHT = ADD_BUTTON_SIZE;
-  const listBottom = 8 + FLOAT_ROW_HEIGHT + 24;
+  const listBottom = (Platform.OS === 'android' ? tabBarHeight : 0) + FLOAT_ROW_HEIGHT + 32;
 
   const openUpload = useCallback((text?: string) => {
     navigation.navigate('Upload', text ? { text } : undefined);
@@ -182,6 +233,7 @@ export default function HomeScreen({ navigation }: Props) {
 
   const showFilter = sync.records.length > 0 || isFiltering;
   useLayoutEffect(() => {
+    if (Platform.OS === 'android') return;
     navigation.setOptions({
       headerRight: showFilter
         ? () => (
@@ -277,32 +329,51 @@ export default function HomeScreen({ navigation }: Props) {
 
   const listFooter = useMemo(() => <View style={{ paddingBottom: listBottom }} />, [listBottom]);
 
-  // The list must be the screen's first child (no wrapping View) so the
-  // system large title collapses as it scrolls.
+  const listContent = (
+    <SectionList
+      style={{ backgroundColor: colors.background }}
+      sections={sections}
+      keyExtractor={keyExtractor}
+      contentInsetAdjustmentBehavior="automatic"
+      stickySectionHeadersEnabled={false}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      removeClippedSubviews={Platform.OS === 'android'}
+      initialNumToRender={16}
+      maxToRenderPerBatch={12}
+      windowSize={7}
+      ListHeaderComponent={header}
+      ListEmptyComponent={empty}
+      renderSectionHeader={renderSectionHeader}
+      renderSectionFooter={renderSectionFooter}
+      renderItem={renderItem}
+      onEndReachedThreshold={0.5}
+      onEndReached={handleEndReached}
+      ListFooterComponent={listFooter}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.mutedText} />}
+    />
+  );
+
+  // On iOS the list must be the screen's first child (no wrapping View) so the
+  // system large title collapses as it scrolls. On Android we render our own
+  // modern large-title header and capsule search bar cleanly above the list.
   return (
     <>
-      <SectionList
-        style={{ backgroundColor: colors.background }}
-        sections={sections}
-        keyExtractor={keyExtractor}
-        contentInsetAdjustmentBehavior="automatic"
-        stickySectionHeadersEnabled={false}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        removeClippedSubviews={Platform.OS === 'android'}
-        initialNumToRender={16}
-        maxToRenderPerBatch={12}
-        windowSize={7}
-        ListHeaderComponent={header}
-        ListEmptyComponent={empty}
-        renderSectionHeader={renderSectionHeader}
-        renderSectionFooter={renderSectionFooter}
-        renderItem={renderItem}
-        onEndReachedThreshold={0.5}
-        onEndReached={handleEndReached}
-        ListFooterComponent={listFooter}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.mutedText} />}
-      />
+      {Platform.OS === 'android' ? (
+        <View style={[styles.androidRoot, { backgroundColor: colors.background }]}>
+          <AndroidHomeHeader
+            showFilter={showFilter}
+            filter={filter}
+            onFilterChange={(f) => {
+              triggerHaptic('selection');
+              setFilter(f);
+            }}
+          />
+          {listContent}
+        </View>
+      ) : (
+        listContent
+      )}
       <View style={[styles.floatRow, { bottom: floatBottom }]} pointerEvents="box-none">
         {pending ? (
           <PasteBar
@@ -321,6 +392,37 @@ export default function HomeScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  androidRoot: { flex: 1 },
+  androidHeader: {
+    paddingHorizontal: Space.page,
+    paddingBottom: 12,
+    gap: 12,
+  },
+  androidTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  androidTitle: {
+    fontSize: 30,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+  },
+  androidSearchBox: {
+    height: 44,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  androidSearchInput: {
+    flex: 1,
+    fontSize: 15,
+    paddingVertical: 0,
+  },
   floatRow: {
     position: 'absolute',
     left: Space.page,

@@ -43,7 +43,11 @@ export default function TypeFilterMenu({ value, onChange, variant = 'pill' }: Pr
         accessible
         accessibilityRole="button"
         accessibilityLabel={`类型：${label}`}
-        style={variant === 'header' ? styles.header : [styles.button, { backgroundColor: colors.fill }]}
+        style={
+          variant === 'header'
+            ? styles.header
+            : [styles.button, { backgroundColor: colors.panel, borderColor: colors.line }]
+        }
       >
         <Text style={[styles.text, { color: colors.text }]}>{label}</Text>
         <Feather name="chevron-down" size={14} color={colors.mutedText} />
@@ -54,12 +58,13 @@ export default function TypeFilterMenu({ value, onChange, variant = 'pill' }: Pr
 
 const styles = StyleSheet.create({
   button: {
-    height: 30,
-    paddingHorizontal: 12,
+    height: 34,
+    paddingHorizontal: 14,
     borderRadius: Radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
   },
   header: {
     height: 36,

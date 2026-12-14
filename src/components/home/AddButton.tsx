@@ -1,11 +1,11 @@
-import { Platform, Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
 import FloatingSurface from '../FloatingSurface';
 
 export const ADD_BUTTON_SIZE = 56;
-/** Corner radius shared by the ＋ and the 刚复制 bar: capsule on iOS, Material on Android. */
-export const FLOATING_RADIUS = Platform.OS === 'android' ? 16 : ADD_BUTTON_SIZE / 2;
+/** Corner radius shared by the ＋ and the 刚复制 bar: unified capsule on both platforms. */
+export const FLOATING_RADIUS = ADD_BUTTON_SIZE / 2;
 /** Space between the ＋ and the bar, matching the space above the tab bar. */
 export const FLOATING_GAP = 12;
 
@@ -23,8 +23,8 @@ export default function AddButton({ onPress }: { onPress: () => void }) {
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel="上传"
-        android_ripple={{ color: colors.fill }}
-        style={({ pressed }) => [styles.hit, pressed && Platform.OS === 'ios' && { backgroundColor: colors.fill }]}
+        android_ripple={{ color: colors.fill, borderless: true }}
+        style={({ pressed }) => [styles.hit, pressed && { backgroundColor: colors.fill, transform: [{ scale: 0.95 }] }]}
       >
         <Feather name="plus" size={26} color={colors.text} />
       </Pressable>

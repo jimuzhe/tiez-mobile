@@ -40,7 +40,15 @@ export default function SettingsStack() {
           contentStyle: { backgroundColor: colors.background },
         }}
       >
-        <Stack.Screen name="SettingsHome" component={SettingsHome} options={{ title: '设置', headerLargeTitle: true }} />
+        <Stack.Screen
+          name="SettingsHome"
+          component={SettingsHome}
+          options={
+            Platform.OS === 'android'
+              ? { title: '设置', headerShown: false }
+              : { title: '设置', headerLargeTitle: true }
+          }
+        />
         <Stack.Screen name="CloudSync" component={CloudSyncSettings} options={{ title: '云端同步' }} />
         <Stack.Screen name="EncryptionSettings" component={EncryptionSettings} options={{ title: '端到端加密' }} />
         <Stack.Screen name="AboutSettings" component={AboutSettings} options={{ title: '关于 TieZ' }} />

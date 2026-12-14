@@ -74,10 +74,12 @@ function RecordRow({ record, isFirst, isLast, activeTag, onPress, onLongPress, o
 
 export default memo(RecordRow);
 
+const CARD_RADIUS = Platform.OS === 'android' ? 16 : Radius.list;
+
 const styles = StyleSheet.create({
   group: { marginHorizontal: Space.page, overflow: 'hidden' },
-  first: { borderTopLeftRadius: Radius.list, borderTopRightRadius: Radius.list },
-  last: { borderBottomLeftRadius: Radius.list, borderBottomRightRadius: Radius.list },
+  first: { borderTopLeftRadius: CARD_RADIUS, borderTopRightRadius: CARD_RADIUS },
+  last: { borderBottomLeftRadius: CARD_RADIUS, borderBottomRightRadius: CARD_RADIUS },
   row: { paddingLeft: Space.rowX },
   // The separator starts at the text, like system inset grouped lists.
   inner: {

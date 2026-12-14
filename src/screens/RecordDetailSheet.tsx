@@ -101,7 +101,7 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
             style={({ pressed }) => [
               styles.button,
               { backgroundColor: colors.fill, opacity: busyAction !== null ? DISABLED_OPACITY : 1 },
-              pressed && Platform.OS === 'ios' && styles.pressed,
+              pressed && styles.pressed,
             ]}
           >
             {busyAction === 'save' ? (

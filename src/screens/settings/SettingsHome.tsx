@@ -1,10 +1,11 @@
 import { useRef, useEffect } from 'react';
-import { Alert, Platform, Switch, PanResponder, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, PanResponder, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { MenuView } from '@react-native-menu/menu';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../../theme/ThemeContext';
 import { useHaptics } from '../../context/HapticContext';
+import AppSwitch from '../../components/AppSwitch';
 import { FontSize, Space } from '../../theme/tokens';
 import { keyboardClipboardAvailable } from '../../lib/keyboardClipboard';
 import type { PushStrategy } from '../../lib/sync';
@@ -137,7 +138,7 @@ export default function SettingsHome({ navigation }: Props) {
   };
 
   return (
-    <SettingsPage>
+    <SettingsPage largeTitle="设置">
       <Group title="同步">
         <Row icon="cloud" label="云端同步" value={s.cloudSyncSummary} chevron onPress={() => navigation.navigate('CloudSync')} />
         <MenuView
@@ -160,14 +161,13 @@ export default function SettingsHome({ navigation }: Props) {
           icon="zap"
           label="打开时自动上传"
           right={
-            <Switch
+            <AppSwitch
               accessibilityLabel="打开时自动上传"
               value={!!sync?.autoPushOnLaunch}
               onValueChange={(value) => {
                 triggerHaptic();
                 void s.updateField('autoPushOnLaunch', value, { persist: true });
               }}
-              trackColor={Platform.OS === 'android' ? { true: colors.accent, false: colors.fill } : undefined}
             />
           }
         />
@@ -188,12 +188,11 @@ export default function SettingsHome({ navigation }: Props) {
             icon="clipboard"
             label="键盘剪贴板历史"
             right={
-              <Switch
+              <AppSwitch
                 accessibilityLabel="键盘剪贴板历史"
                 value={s.keyboardHistoryEnabled === true}
                 disabled={s.keyboardHistoryEnabled === null || keyboardBusy}
                 onValueChange={(v) => void handleToggleKeyboardHistory(v)}
-                trackColor={Platform.OS === 'android' ? { true: colors.accent, false: colors.fill } : undefined}
               />
             }
           />
@@ -202,12 +201,11 @@ export default function SettingsHome({ navigation }: Props) {
               icon="refresh-cw"
               label="键盘自动拉取"
               right={
-                <Switch
+                <AppSwitch
                   accessibilityLabel="键盘自动拉取"
                   value={s.keyboardAutoRefresh}
                   disabled={keyboardBusy}
                   onValueChange={(v) => void s.toggleKeyboardAutoRefresh(v)}
-                  trackColor={Platform.OS === 'android' ? { true: colors.accent, false: colors.fill } : undefined}
                 />
               }
             />
@@ -217,12 +215,11 @@ export default function SettingsHome({ navigation }: Props) {
               icon="corner-up-left"
               label="输入后自动切回原输入法"
               right={
-                <Switch
+                <AppSwitch
                   accessibilityLabel="输入后自动切回原输入法"
                   value={s.keyboardAutoSwitchBack}
                   disabled={keyboardBusy}
                   onValueChange={(v) => void s.toggleKeyboardAutoSwitchBack(v)}
-                  trackColor={{ true: colors.accent, false: colors.fill }}
                 />
               }
             />
