@@ -1,9 +1,9 @@
 import { Platform, StyleSheet, Text, View } from 'react-native';
-import { MenuView } from '@react-native-menu/menu';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
-import { FontSize, Radius } from '../../theme/tokens';
+import { Radius } from '../../theme/tokens';
 import { RECORD_FILTERS, type RecordFilter } from '../../lib/records';
+import AppMenu from '../AppMenu';
 
 const SF_ICONS: Record<RecordFilter, string> = {
   all: 'square.stack',
@@ -14,6 +14,15 @@ const SF_ICONS: Record<RecordFilter, string> = {
   rich: 'textformat',
 };
 
+const FEATHER_ICONS: Record<RecordFilter, keyof typeof Feather.glyphMap> = {
+  all: 'layers',
+  text: 'align-left',
+  image: 'image',
+  link: 'link-2',
+  code: 'code',
+  rich: 'type',
+};
+
 type Props = {
   value: RecordFilter;
   onChange: (f: RecordFilter) => void;
@@ -21,22 +30,21 @@ type Props = {
   variant?: 'pill' | 'header';
 };
 
-/** 「全部 ▾」: the system menu (UIMenu on iOS, a Material popup on Android). */
+/** 「全部 ▾」: native UIMenu on iOS, bespoke rounded popover menu on Android. */
 export default function TypeFilterMenu({ value, onChange, variant = 'pill' }: Props) {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const label = RECORD_FILTERS.find((f) => f.key === value)?.label ?? '全部';
 
   return (
-    <MenuView
-      shouldOpenOnLongPress={false}
-      isAnchoredToRight
-      themeVariant={isDark ? 'dark' : 'light'}
-      onPressAction={({ nativeEvent }) => onChange(nativeEvent.event as RecordFilter)}
+    <AppMenu
+      alignRight
+      onSelect={(id) => onChange(id as RecordFilter)}
       actions={RECORD_FILTERS.map((f) => ({
         id: f.key,
         title: f.label,
         state: f.key === value ? 'on' : 'off',
-        image: Platform.OS === 'ios' ? SF_ICONS[f.key] : undefined,
+        iosIcon: SF_ICONS[f.key],
+        androidIcon: FEATHER_ICONS[f.key],
       }))}
     >
       <View
@@ -52,7 +60,7 @@ export default function TypeFilterMenu({ value, onChange, variant = 'pill' }: Pr
         <Text style={[styles.text, { color: colors.text }]}>{label}</Text>
         <Feather name="chevron-down" size={14} color={colors.mutedText} />
       </View>
-    </MenuView>
+    </AppMenu>
   );
 }
 

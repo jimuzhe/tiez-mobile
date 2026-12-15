@@ -135,9 +135,21 @@ function Tabs() {
   if (Platform.OS === 'android') {
     return (
       <AndroidTab.Navigator>
-        <AndroidTab.Screen name="Home" component={HomeStackScreen} options={{ title: '记录', featherIcon: 'clipboard' }} />
-        <AndroidTab.Screen name="Scanner" component={ScannerScreen} options={{ title: '互传', featherIcon: 'send' }} />
-        <AndroidTab.Screen name="Settings" component={SettingsStack} options={{ title: '设置', featherIcon: 'settings' }} />
+        <AndroidTab.Screen
+          name="Home"
+          component={HomeStackScreen}
+          options={{ title: '记录', icon: 'clipboard', iconOutline: 'clipboard-outline' }}
+        />
+        <AndroidTab.Screen
+          name="Scanner"
+          component={ScannerScreen}
+          options={{ title: '互传', icon: 'paper-plane', iconOutline: 'paper-plane-outline' }}
+        />
+        <AndroidTab.Screen
+          name="Settings"
+          component={SettingsStack}
+          options={{ title: '设置', icon: 'settings', iconOutline: 'settings-outline' }}
+        />
       </AndroidTab.Navigator>
     );
   }
@@ -277,9 +289,9 @@ export default function AppNavigator() {
           component={RecordDetailSheet}
           options={{
             presentation: 'formSheet',
-            sheetAllowedDetents: [0.55, 1],
+            sheetAllowedDetents: 'fitToContents',
             sheetGrabberVisible: true,
-            sheetCornerRadius: 18,
+            sheetCornerRadius: 20,
             contentStyle: { backgroundColor: colors.panel },
           }}
         />

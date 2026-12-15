@@ -1,6 +1,5 @@
 import { memo, useEffect, useState } from 'react';
-import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { MenuView } from '@react-native-menu/menu';
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 import { useTheme } from '../../theme/ThemeContext';
@@ -8,6 +7,7 @@ import { FontSize, Radius } from '../../theme/tokens';
 import { buildTransferUrl, type TransferConnection } from '../../lib/transferConnection';
 import { transferFileName } from '../../lib/transferApi';
 import type { TransferMessage } from '../../hooks/useTransferSession';
+import AppMenu, { type AppMenuAction } from '../AppMenu';
 
 const aspectCache = new Map<string, number>();
 const videoThumbCache = new Map<string, string>();
@@ -107,7 +107,7 @@ function TransferMessageBubble({
   onOpenFullText,
   onDownload,
 }: Props) {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const { width } = useWindowDimensions();
 
   const isMe = item.direction === 'in';
@@ -121,26 +121,27 @@ function TransferMessageBubble({
   const uploadPercent = Math.max(1, Math.min(99, Math.round(uploadProgress * 100)));
   const isBareMedia = (item.msg_type === 'image' || item.msg_type === 'video') && Boolean(mediaUrl);
 
-  const menuActions = item.msg_type === 'text'
+  const menuActions: AppMenuAction[] = item.msg_type === 'text'
     ? [
-        { id: 'copy', title: '复制', image: Platform.OS === 'ios' ? 'doc.on.doc' : undefined },
-        { id: 'select', title: '全屏选择', image: Platform.OS === 'ios' ? 'arrow.up.left.and.arrow.down.right' : undefined },
+        { id: 'copy', title: '复制', iosIcon: 'doc.on.doc', androidIcon: 'copy' },
+        { id: 'select', title: '全屏选择', iosIcon: 'arrow.up.left.and.arrow.down.right', androidIcon: 'maximize-2' },
       ]
     : [
         {
           id: 'download',
           title: item.msg_type === 'image' ? '保存到相册' : '保存 / 分享',
-          image: Platform.OS === 'ios' ? 'square.and.arrow.down' : undefined,
+          iosIcon: 'square.and.arrow.down',
+          androidIcon: 'download',
         },
       ];
 
-  const handleMenuAction = ({ nativeEvent }: { nativeEvent: { event: string } }) => {
-    if (nativeEvent.event === 'copy') onCopyText(item.content);
-    else if (nativeEvent.event === 'select') onOpenFullText(item.content);
-    else if (nativeEvent.event === 'download') onDownload(item);
+  const handleMenuAction = (event: string) => {
+    if (event === 'copy') onCopyText(item.content);
+    else if (event === 'select') onOpenFullText(item.content);
+    else if (event === 'download') onDownload(item);
   };
 
-  const bubbleContent = (
+  const renderBubble = (onLongPress?: () => void) => (
     <Pressable
       onPress={() => {
         if (item.isOptimistic) return;
@@ -148,6 +149,8 @@ function TransferMessageBubble({
         else if (item.msg_type === 'video' && mediaUrl) onPreviewVideo(mediaUrl);
         else if (item.msg_type === 'file') onDownload(item);
       }}
+      onLongPress={onLongPress}
+      delayLongPress={320}
       style={({ pressed }) => [
         styles.bubble,
         { maxWidth: width * 0.75 },
@@ -219,16 +222,16 @@ function TransferMessageBubble({
   return (
     <View style={[styles.messageRow, isMe ? styles.myRow : styles.otherRow]}>
       {item.isOptimistic ? (
-        bubbleContent
+        renderBubble()
       ) : (
-        <MenuView
-          shouldOpenOnLongPress
-          themeVariant={isDark ? 'dark' : 'light'}
-          onPressAction={handleMenuAction}
+        <AppMenu
+          openOnLongPress
+          alignRight={isMe}
+          onSelect={handleMenuAction}
           actions={menuActions}
         >
-          {bubbleContent}
-        </MenuView>
+          {(open) => renderBubble(open)}
+        </AppMenu>
       )}
     </View>
   );

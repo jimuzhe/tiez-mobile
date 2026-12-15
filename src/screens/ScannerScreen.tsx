@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
@@ -32,6 +31,7 @@ import TransferMessageBubble from '../components/transfer/TransferMessageBubble'
 import CaptureCameraModal, { type CaptureDraft } from '../components/transfer/CaptureCameraModal';
 import VideoPreviewModal from '../components/transfer/VideoPreviewModal';
 import FullTextModal from '../components/transfer/FullTextModal';
+import { showAlert } from '../components/AppDialog';
 
 const HEADER_HEIGHT = 56;
 const keyExtractor = (item: TransferMessage) => String(item.id);
@@ -77,7 +77,7 @@ export default function ScannerScreen() {
   const canCompose = linkReady && !session.isUploading;
 
   const confirmForget = useCallback(() => {
-    Alert.alert('断开这台电脑？', '断开后需要重新扫码才能再次连接。', [
+    showAlert('断开这台电脑？', '断开后需要重新扫码才能再次连接。', [
       { text: '取消', style: 'cancel' },
       { text: '断开', style: 'destructive', onPress: () => void session.clearConnection() },
     ]);
@@ -107,7 +107,7 @@ export default function ScannerScreen() {
       const asset = result.assets[0];
       await session.uploadFile(asset.uri, asset.fileName || 'image.jpg', asset.mimeType || 'image/jpeg');
     } catch {
-      Alert.alert('错误', '无法打开相册');
+      showAlert('错误', '无法打开相册');
     }
   }, [session.savedDeviceIp, session.uploadFile]);
 
@@ -117,12 +117,12 @@ export default function ScannerScreen() {
     const current = permission?.granted ? permission : await requestPermission();
     if (!current.granted) {
       if (!current.canAskAgain) {
-        Alert.alert('权限不足', '需要在系统设置里允许 TieZ 使用相机。', [
+        showAlert('权限不足', '需要在系统设置里允许 TieZ 使用相机。', [
           { text: '取消', style: 'cancel' },
           { text: '打开系统设置', onPress: () => void Linking.openSettings() },
         ]);
       } else {
-        Alert.alert('权限不足', '需要相机权限');
+        showAlert('权限不足', '需要相机权限');
       }
       return;
     }
@@ -138,7 +138,7 @@ export default function ScannerScreen() {
       const file = result.assets[0];
       await session.uploadFile(file.uri, file.name, file.mimeType || 'application/octet-stream');
     } catch {
-      Alert.alert('发送异常', '文件读取失败');
+      showAlert('发送异常', '文件读取失败');
     }
   }, [session.savedDeviceIp, session.uploadFile]);
 

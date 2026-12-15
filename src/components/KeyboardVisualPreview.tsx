@@ -115,20 +115,35 @@ export function KeyboardEnablePreview({ surface = 'panel' }: { surface?: 'panel'
 }
 
 /**
- * Minimal keyboard-bar illustration highlighting the globe / keyboard switch
- * icon used in Step 2.
+ * Minimal keyboard-bar illustration highlighting how to switch keyboards:
+ * globe icon on iOS; common Android switch methods (corner grid/keyboard icon,
+ * long-press spacebar, globe, or notification shade).
  */
 export function KeyboardSwitchHint() {
   const { colors } = useTheme();
-  return (
-    <View style={[styles.hintBar, { backgroundColor: colors.fill }]}>
-      <View style={[styles.globePill, { backgroundColor: colors.accent }]}>
-        <Feather name="globe" size={14} color={colors.onAccent} />
+  if (IS_IOS) {
+    return (
+      <View style={[styles.hintBar, { backgroundColor: colors.fill }]}>
+        <View style={[styles.globePill, { backgroundColor: colors.accent }]}>
+          <Feather name="globe" size={14} color={colors.onAccent} />
+        </View>
+        <Text style={[styles.hintText, { color: colors.secondaryText }]}>
+          打字时轻点键盘左下角地球图标，切换至「TieZ」
+        </Text>
       </View>
-      <Text style={[styles.hintText, { color: colors.secondaryText }]}>
-        {IS_IOS
-          ? '打字时轻点键盘左下角地球图标，切换至「TieZ」'
-          : '打字时点右下角键盘图标或上方按钮，切至「TieZ 剪贴板」'}
+    );
+  }
+
+  return (
+    <View style={[styles.androidHintBox, { backgroundColor: colors.fill }]}>
+      <View style={styles.androidHintHead}>
+        <View style={[styles.globePill, { backgroundColor: colors.accent }]}>
+          <Feather name="grid" size={13} color={colors.onAccent} />
+        </View>
+        <Text style={[styles.androidHintTitle, { color: colors.text }]}>日常打字切换方式</Text>
+      </View>
+      <Text style={[styles.androidHintList, { color: colors.secondaryText }]}>
+        {'· 点屏幕右下角键盘或九宫格小点图标\n· 长按键盘空格键，或点输入法地球图标\n· 下拉通知栏点击「选择输入法」'}
       </Text>
     </View>
   );
@@ -218,5 +233,25 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: FontSize.secondary,
     lineHeight: 18,
+  },
+  androidHintBox: {
+    borderRadius: Radius.list,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    gap: 8,
+  },
+  androidHintHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  androidHintTitle: {
+    fontSize: FontSize.secondary,
+    fontWeight: '600',
+  },
+  androidHintList: {
+    fontSize: FontSize.secondary,
+    lineHeight: 20,
+    paddingLeft: 2,
   },
 });

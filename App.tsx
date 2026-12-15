@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
+import { AppDialogHost } from './src/components/AppDialog';
 import { ThemeProvider } from './src/theme/ThemeContext';
 import { HapticProvider } from './src/context/HapticContext';
 import { checkForUpdatesOnLaunch } from './src/lib/updateChecker';
@@ -18,6 +19,7 @@ export default function App() {
       <HapticProvider>
         <SafeAreaProvider>
           <AppNavigator />
+          <AppDialogHost />
         </SafeAreaProvider>
       </HapticProvider>
     </ThemeProvider>

@@ -1,6 +1,7 @@
-import { Alert, Linking, Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import packageJson from '../../package.json';
+import { showAlert } from '../components/AppDialog';
 
 export type ReleaseChannel = 'stable' | 'beta';
 
@@ -151,7 +152,7 @@ export async function checkUpdate(manual = false): Promise<boolean> {
     const latestRelease = await fetchLatestRelease(currentVersion);
     if (!latestRelease) {
       if (manual) {
-        Alert.alert(
+        showAlert(
           '已经是最新版',
           `当前为 ${RELEASE_CHANNEL === 'beta' ? 'Beta' : '正式'}通道 v${currentVersion}。`,
         );
@@ -161,7 +162,7 @@ export async function checkUpdate(manual = false): Promise<boolean> {
 
     const releaseType = latestRelease.channel === 'beta' ? 'Beta 测试版' : '正式版';
     const importantText = latestRelease.important ? '\n\n这是一个重要更新。' : '';
-    Alert.alert(
+    showAlert(
       `🚀 发现${releaseType}`,
       `最新版本：v${latestRelease.version}（当前：v${currentVersion}）\n\n更新说明：\n${
         latestRelease.notes || '暂无更新说明'
@@ -172,7 +173,7 @@ export async function checkUpdate(manual = false): Promise<boolean> {
           text: Platform.OS === 'ios' ? '前往更新' : '立即下载',
           onPress: () => {
             Linking.openURL(latestRelease.url).catch(() => {
-              Alert.alert('打开失败', '无法打开更新地址，请稍后重试。');
+              showAlert('打开失败', '无法打开更新地址，请稍后重试。');
             });
           },
         },
@@ -183,7 +184,7 @@ export async function checkUpdate(manual = false): Promise<boolean> {
     // The automatic check on launch stays quiet; only a check the user
     // started shows the error.
     if (manual) {
-      Alert.alert(
+      showAlert(
         '检查失败',
         error instanceof Error ? error.message : '无法连接到更新服务器，请检查网络。',
       );

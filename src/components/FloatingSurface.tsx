@@ -52,7 +52,7 @@ export default function FloatingSurface({ style, radius, elevation = 3, children
   }
 
   return (
-    <View style={[{ borderRadius: radius, elevation: Math.max(elevation, 6), backgroundColor: colors.panel }, style]}>
+    <View style={[{ borderRadius: radius, elevation: Math.min(elevation, 2), backgroundColor: colors.panel }, style]}>
       <View style={[shape, edge, { backgroundColor: colors.panel }]}>{children}</View>
     </View>
   );

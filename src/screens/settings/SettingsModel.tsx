@@ -2,7 +2,7 @@
 // Form sub-pages keep their own local drafts and commit patches via `savePatch`,
 // so leaving a sub-page without saving never leaves dirty state behind.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, AppState, Linking, Platform } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect } from '@react-navigation/native';
 import { useHaptics } from '../../context/HapticContext';
@@ -15,6 +15,7 @@ import {
   loadMobileSyncSettings,
   saveMobileSyncSettings,
   setKeyboardAutoRefresh,
+  syncKeyboardAutoRefreshIfEligible,
   type MobileSyncSettings,
 } from '../../lib/sync';
 import { applyConfigQrToSettings, parseTiezConfigQr } from '../../lib/configQr';
@@ -31,6 +32,7 @@ import {
   setKeyboardClipboardEnabled,
 } from '../../lib/keyboardClipboard';
 import { checkUpdate } from '../../lib/updateChecker';
+import { showAlert } from '../../components/AppDialog';
 
 export type ConfigScanKind = 'mqtt' | 'webdav';
 
@@ -73,11 +75,16 @@ function useSettingsState() {
     refreshCacheSize().catch(() => {});
     if (keyboardClipboardAvailable) {
       isKeyboardClipboardEnabled()
-        .then((v) => { if (!cancelled) setKeyboardHistoryEnabled(v); })
+        .then(async (v) => {
+          if (cancelled) return;
+          setKeyboardHistoryEnabled(v);
+          if (v) {
+            await syncKeyboardAutoRefreshIfEligible().catch(() => {});
+          }
+          const auto = await isKeyboardAutoRefreshEnabled().catch(() => false);
+          if (!cancelled) setKeyboardAutoRefreshState(auto);
+        })
         .catch(() => { if (!cancelled) setKeyboardHistoryEnabled(false); });
-      isKeyboardAutoRefreshEnabled()
-        .then((v) => { if (!cancelled) setKeyboardAutoRefreshState(v); })
-        .catch(() => {});
       if (Platform.OS === 'android') {
         isAndroidKeyboardAdded()
           .then((v) => { if (!cancelled) setAndroidKeyboardAdded(v); })
@@ -125,12 +132,12 @@ function useSettingsState() {
     const current = syncSettingsRef.current ?? await loadMobileSyncSettings();
     const next: MobileSyncSettings = { ...current, ...patch };
     if (patch.e2eKey !== undefined && next.e2eKey.trim() && !parseE2eKey(next.e2eKey)) {
-      Alert.alert('密钥无效', '端到端加密密钥不正确，请重新扫码或从电脑端复制。');
+      showAlert('密钥无效', '端到端加密密钥不正确，请重新扫码或从电脑端复制。');
       return false;
     }
     await persist(next);
     if (options.alertTitle) {
-      Alert.alert(options.alertTitle, options.alertMessage);
+      showAlert(options.alertTitle, options.alertMessage);
     }
     return true;
   }, [persist]);
@@ -150,21 +157,19 @@ function useSettingsState() {
     }
   }, [persist]);
 
-  /** Applies a scanned desktop config QR; throws with a message to show. */
-  const applyConfigQr = useCallback(async (kind: ConfigScanKind, data: string) => {
+  /** Applies a scanned desktop config QR (WebDAV or MQTT); returns the imported kind. */
+  const applyConfigQr = useCallback(async (data: string): Promise<ConfigScanKind> => {
     const current = syncSettingsRef.current ?? await loadMobileSyncSettings();
     const parsed = parseTiezConfigQr(data);
-    if (parsed.kind !== kind) {
-      throw new Error(kind === 'mqtt' ? '这是 WebDAV 配置二维码，请到 WebDAV 配置里扫码' : '这是 MQTT 配置二维码，请到 MQTT 配置里扫码');
-    }
     const { next, warnings } = applyConfigQrToSettings(current, parsed);
     await persist(next);
     const warningText = warnings.length > 0 ? `\n\n注意：${warnings.join(' ')}` : '';
-    Alert.alert('导入成功', `${kind === 'mqtt' ? 'MQTT' : 'WebDAV'} 配置已填入并保存。${warningText}`);
+    showAlert('导入成功', `${parsed.kind === 'mqtt' ? 'MQTT' : 'WebDAV'} 配置已填入并保存。${warningText}`);
+    return parsed.kind;
   }, [persist]);
 
   const clearCache = useCallback(() => {
-    Alert.alert(
+    showAlert(
       '清理本地缓存',
       keyboardClipboardAvailable
         ? '会清空手机端的 WebDAV 缓存、本地媒体缓存和键盘历史，并保留同步配置。'
@@ -179,9 +184,9 @@ function useSettingsState() {
             try {
               await clearLocalSyncCache();
               await refreshCacheSize();
-              Alert.alert('清理成功', '本地同步缓存已清空');
+              showAlert('清理成功', '本地同步缓存已清空');
             } catch (error) {
-              Alert.alert('清理失败', error instanceof Error ? error.message : '清理缓存失败');
+              showAlert('清理失败', error instanceof Error ? error.message : '清理缓存失败');
             }
           },
         },
@@ -194,17 +199,22 @@ function useSettingsState() {
     try {
       await setKeyboardClipboardEnabled(enabled);
       setKeyboardHistoryEnabled(enabled);
-      if (!enabled) setKeyboardAutoRefreshState(false);
+      if (!enabled) {
+        setKeyboardAutoRefreshState(false);
+      } else {
+        await syncKeyboardAutoRefreshIfEligible(syncSettingsRef.current ?? undefined).catch(() => {});
+        setKeyboardAutoRefreshState(await isKeyboardAutoRefreshEnabled().catch(() => false));
+      }
       return true;
     } catch (error) {
       const groupStatus = Platform.OS === 'ios' ? await keyboardAppGroupStatus() : 'ok';
       if (Platform.OS === 'ios' && groupStatus !== 'ok') {
-        Alert.alert(
+        showAlert(
           '无法开启键盘历史',
           '当前安装包签名未包含 App Group 权限，TieZ 和键盘无法共享记录。\n\n免费 Apple ID 自签不支持 App Group，请使用带 App Group 权限的证书重新签名（主应用和「剪贴板」键盘需使用同一 App Group），或通过巨魔安装。',
         );
       } else {
-        Alert.alert('键盘历史设置失败', error instanceof Error && error.message ? error.message : '请重新打开 TieZ 后再试一次。');
+        showAlert('键盘历史设置失败', error instanceof Error && error.message ? error.message : '请重新打开 TieZ 后再试一次。');
       }
       return false;
     } finally {
@@ -225,7 +235,7 @@ function useSettingsState() {
   const openSystemKeyboardSettings = useCallback(() => {
     triggerHaptic();
     openAndroidKeyboardSettings().catch(() => {
-      Alert.alert('无法打开系统设置', '请手动前往系统「语言与输入法」开启「TieZ 剪贴板」。');
+      showAlert('无法打开系统设置', '请手动前往系统「语言与输入法」开启「TieZ 剪贴板」。');
     });
   }, [triggerHaptic]);
 
@@ -235,7 +245,7 @@ function useSettingsState() {
       await setKeyboardAutoRefresh(enabled);
       setKeyboardAutoRefreshState(await isKeyboardAutoRefreshEnabled());
     } catch (error) {
-      Alert.alert('键盘自动拉取设置失败', error instanceof Error ? error.message : '请确认已保存 WebDAV 配置。');
+      showAlert('键盘自动拉取设置失败', error instanceof Error ? error.message : '请确认已保存 WebDAV 配置。');
     } finally {
       setIsTogglingKeyboard(false);
     }
@@ -255,14 +265,14 @@ function useSettingsState() {
   const openFeedback = useCallback(() => {
     triggerHaptic(5);
     const qqGroup = '1038547261';
-    Alert.alert('意见反馈与交流', `欢迎加入我们的 QQ 交流群：\n${qqGroup}\n\n你可以在群内反馈问题、提出建议或是获取最新动态。`, [
+    showAlert('意见反馈与交流', `欢迎加入我们的 QQ 交流群：\n${qqGroup}\n\n你可以在群内反馈问题、提出建议或是获取最新动态。`, [
       { text: '取消', style: 'cancel' },
       {
         text: '复制群号',
         onPress: async () => {
           await Clipboard.setStringAsync(qqGroup);
           triggerHaptic(2);
-          Alert.alert('已复制', '群号已复制到剪贴板，快去 QQ 搜索加入吧！');
+          showAlert('已复制', '群号已复制到剪贴板，快去 QQ 搜索加入吧！');
         },
       },
       {
@@ -271,7 +281,7 @@ function useSettingsState() {
           const url = `mqqapi://card/show_pslcard?src_type=internal&version=1&uin=${qqGroup}&card_type=group&source=qrcode`;
           Linking.canOpenURL(url).then((supported) => {
             if (supported) Linking.openURL(url);
-            else Alert.alert('未安装 QQ', '请先安装手机 QQ 或手动搜索群号加入。');
+            else showAlert('未安装 QQ', '请先安装手机 QQ 或手动搜索群号加入。');
           });
         },
       },

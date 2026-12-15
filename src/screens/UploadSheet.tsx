@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   Pressable,
   StyleSheet,
@@ -9,12 +8,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { MenuView } from '@react-native-menu/menu';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
+import AppMenu from '../components/AppMenu';
+import { showAlert } from '../components/AppDialog';
 import { DISABLED_OPACITY, FontSize, Radius } from '../theme/tokens';
 import { isMqttConfigured, isWebDavConfigured, loadMobileSyncSettings, type MobileSyncSettings, type PushStrategy } from '../lib/sync';
 import { loadStoredTransferConnection } from '../lib/transferConnection';
@@ -72,7 +72,7 @@ export default function UploadSheet({ navigation, route }: Props) {
       navigation.goBack();
       emitToast('已上传');
     } catch (error) {
-      Alert.alert('上传失败', error instanceof Error ? error.message : '上传失败');
+      showAlert('上传失败', error instanceof Error ? error.message : '上传失败');
     } finally {
       setSending(false);
     }
@@ -122,23 +122,24 @@ export default function UploadSheet({ navigation, route }: Props) {
             carry them (it sends text only); hidden until then rather than
             shown disabled. */}
         <View style={[styles.options, { backgroundColor: colors.background }]}>
-          <MenuView
-            shouldOpenOnLongPress={false}
-            isAnchoredToRight
-            onPressAction={({ nativeEvent }) => setStrategy(nativeEvent.event as PushStrategy)}
+          <AppMenu
+            title="发送方式"
+            alignRight
+            onSelect={(id) => setStrategy(id as PushStrategy)}
             actions={(['webdav', 'mqtt'] as PushStrategy[]).map((key) => {
               const configured = settings ? (key === 'webdav' ? isWebDavConfigured(settings) : isMqttConfigured(settings)) : false;
               return {
                 id: key,
                 title: STRATEGY_LABEL[key],
                 subtitle: configured ? undefined : '未配置',
+                androidIcon: key === 'mqtt' ? 'zap' : 'cloud',
                 state: strategy === key ? 'on' : 'off',
-                attributes: { disabled: !configured },
+                disabled: !configured,
               };
             })}
           >
             {optionRow('发送方式', routeLabel, { chevron: true, first: true })}
-          </MenuView>
+          </AppMenu>
         </View>
         {lanConnected ? (
           <Text style={[styles.hint, { color: colors.mutedText }]}>已连接电脑时，会同时直接发到电脑。</Text>

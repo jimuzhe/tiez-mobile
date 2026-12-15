@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   createNavigatorFactory,
   type DefaultNavigatorOptions,
@@ -13,18 +13,17 @@ import {
   type TypedNavigator,
   useNavigationBuilder,
 } from '@react-navigation/native';
-import { Feather } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
 import { useDarkTabBar } from '../lib/tabBarChrome';
-import { useReduceMotion } from '../lib/motion';
 import { AndroidTabBarHeightContext } from '../lib/tabBarInset';
-import { Radius } from '../theme/tokens';
 
 export type AndroidTabNavigationOptions = {
   title?: string;
-  featherIcon?: keyof typeof Feather.glyphMap;
+  icon?: keyof typeof Ionicons.glyphMap;
+  iconOutline?: keyof typeof Ionicons.glyphMap;
 };
 
 type AndroidTabNavigationEventMap = {
@@ -41,10 +40,13 @@ type Props = DefaultNavigatorOptions<
 > &
   TabRouterOptions;
 
-export const ANDROID_TAB_BAR_HEIGHT = 58;
-const PILL_PADDING = 4;
-const FLOATING_MARGIN_BOTTOM = 10;
+const TAB_ROW_HEIGHT = 56;
 
+/**
+ * Clean, docked full-width Android bottom tab bar (WeChat / HyperOS style):
+ * solid surface with a hairline top divider, no floating shadows or bulky pill
+ * blobs, and filled vs. outline icons to mark the active tab clearly.
+ */
 function AndroidTabNavigatorView({
   id,
   initialRouteName,
@@ -56,10 +58,8 @@ function AndroidTabNavigatorView({
   const { colors, isDark } = useTheme();
   const { triggerHaptic } = useHaptics();
   const darkChrome = useDarkTabBar();
-  const reduceMotion = useReduceMotion();
   const insets = useSafeAreaInsets();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const [innerWidth, setInnerWidth] = useState(0);
 
   const { state, descriptors, navigation, NavigationContent } = useNavigationBuilder<
     TabNavigationState<ParamListBase>,
@@ -81,28 +81,6 @@ function AndroidTabNavigatorView({
   const activeKey = state.routes[state.index]?.key;
   if (activeKey) visitedRef.current.add(activeKey);
 
-  const tabCount = Math.max(1, state.routes.length);
-  const slotWidth = innerWidth > 0 ? innerWidth / tabCount : 0;
-  const slideX = useRef(new Animated.Value(0)).current;
-  const hasLaidOutRef = useRef(false);
-
-  useEffect(() => {
-    if (slotWidth <= 0) return;
-    const targetX = state.index * slotWidth;
-    if (!hasLaidOutRef.current || reduceMotion) {
-      hasLaidOutRef.current = true;
-      slideX.setValue(targetX);
-      return;
-    }
-    Animated.spring(slideX, {
-      toValue: targetX,
-      stiffness: 360,
-      damping: 30,
-      mass: 0.85,
-      useNativeDriver: true,
-    }).start();
-  }, [reduceMotion, slideX, slotWidth, state.index]);
-
   useEffect(() => {
     const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
     const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
@@ -112,36 +90,14 @@ function AndroidTabNavigatorView({
     };
   }, []);
 
-  const bottomOffset = Math.max(insets.bottom, 10) + FLOATING_MARGIN_BOTTOM;
-  const totalTabClearance = ANDROID_TAB_BAR_HEIGHT + bottomOffset;
-
-  // Light: frosted cool-mist outer capsule with a crisp luminous white sliding lens.
-  // Dark / Camera: deep smoky outer capsule with a delicate lit glass sliding lens.
-  const pillBg = darkChrome
-    ? 'rgba(22, 22, 24, 0.94)'
-    : isDark
-      ? 'rgba(30, 30, 32, 0.96)'
-      : 'rgba(242, 242, 246, 0.96)';
-  const pillBorder = darkChrome
-    ? 'rgba(255, 255, 255, 0.14)'
-    : isDark
-      ? 'rgba(255, 255, 255, 0.11)'
-      : 'rgba(0, 0, 0, 0.07)';
-  const lensBg = darkChrome
-    ? 'rgba(255, 255, 255, 0.15)'
-    : isDark
-      ? 'rgba(255, 255, 255, 0.13)'
-      : '#ffffff';
-  const lensBorder = darkChrome
-    ? 'rgba(255, 255, 255, 0.18)'
-    : isDark
-      ? 'rgba(255, 255, 255, 0.16)'
-      : 'rgba(0, 0, 0, 0.05)';
+  const barBg = darkChrome ? '#0e0f12' : isDark ? '#1c1c1e' : '#ffffff';
+  const barBorder = darkChrome ? 'rgba(255, 255, 255, 0.10)' : colors.line;
   const activeTint = darkChrome ? '#0a84ff' : colors.accent;
-  const inactiveTint = darkChrome ? '#aeaeb2' : colors.secondaryText;
+  const inactiveTint = darkChrome ? '#98989d' : colors.secondaryText;
 
+  // Docked bar sits below sceneContainer in flex layout, so scenes need 0 overlay inset.
   return (
-    <AndroidTabBarHeightContext.Provider value={totalTabClearance}>
+    <AndroidTabBarHeightContext.Provider value={0}>
       <NavigationContent>
         <View style={[styles.root, { backgroundColor: colors.background }]}>
           <View style={styles.sceneContainer}>
@@ -162,81 +118,63 @@ function AndroidTabNavigatorView({
           </View>
 
           {!keyboardVisible ? (
-            <View pointerEvents="box-none" style={[styles.barDock, { bottom: bottomOffset }]}>
-              <View
-                style={[
-                  styles.barPill,
-                  {
-                    backgroundColor: pillBg,
-                    borderColor: pillBorder,
-                  },
-                ]}
-              >
-                <View
-                  style={styles.barInner}
-                  onLayout={(e) => setInnerWidth(e.nativeEvent.layout.width)}
-                >
-                  {slotWidth > 0 ? (
-                    <Animated.View
-                      pointerEvents="none"
-                      style={[
-                        styles.slidingLens,
-                        {
-                          width: slotWidth,
-                          backgroundColor: lensBg,
-                          borderColor: lensBorder,
-                          elevation: isDark || darkChrome ? 0 : 2,
-                          transform: [{ translateX: slideX }],
-                        },
-                      ]}
-                    />
-                  ) : null}
+            <View
+              style={[
+                styles.bar,
+                {
+                  backgroundColor: barBg,
+                  borderTopColor: barBorder,
+                  paddingBottom: insets.bottom,
+                },
+              ]}
+            >
+              <View style={styles.barRow}>
+                {state.routes.map((route, index) => {
+                  const isFocused = index === state.index;
+                  const options = descriptors[route.key].options;
+                  const label = options.title ?? route.name;
+                  const iconName = isFocused
+                    ? (options.icon ?? 'ellipse')
+                    : (options.iconOutline ?? options.icon ?? 'ellipse-outline');
 
-                  {state.routes.map((route, index) => {
-                    const isFocused = index === state.index;
-                    const options = descriptors[route.key].options;
-                    const label = options.title ?? route.name;
-                    const iconName = options.featherIcon ?? 'circle';
-
-                    const onPress = () => {
-                      triggerHaptic('light');
-                      const event = navigation.emit({
-                        type: 'tabPress',
-                        target: route.key,
-                        canPreventDefault: true,
+                  const onPress = () => {
+                    triggerHaptic('light');
+                    const event = navigation.emit({
+                      type: 'tabPress',
+                      target: route.key,
+                      canPreventDefault: true,
+                    });
+                    if (!isFocused && !event.defaultPrevented) {
+                      navigation.dispatch({
+                        ...TabActions.jumpTo(route.name, route.params),
+                        target: state.key,
                       });
-                      if (!isFocused && !event.defaultPrevented) {
-                        navigation.dispatch({
-                          ...TabActions.jumpTo(route.name, route.params),
-                          target: state.key,
-                        });
-                      }
-                    };
+                    }
+                  };
 
-                    return (
-                      <Pressable
-                        key={route.key}
-                        onPress={onPress}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected: isFocused }}
-                        accessibilityLabel={label}
-                        style={({ pressed }) => [styles.tabItem, pressed && styles.tabPressed]}
+                  return (
+                    <Pressable
+                      key={route.key}
+                      onPress={onPress}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: isFocused }}
+                      accessibilityLabel={label}
+                      style={({ pressed }) => [styles.tabItem, pressed && styles.tabPressed]}
+                    >
+                      <Ionicons name={iconName} size={22} color={isFocused ? activeTint : inactiveTint} />
+                      <Text
+                        style={[
+                          styles.tabLabel,
+                          { color: isFocused ? activeTint : inactiveTint },
+                          isFocused && styles.tabLabelActive,
+                        ]}
+                        numberOfLines={1}
                       >
-                        <Feather name={iconName} size={19} color={isFocused ? activeTint : inactiveTint} />
-                        <Text
-                          style={[
-                            styles.tabLabel,
-                            { color: isFocused ? activeTint : inactiveTint },
-                            isFocused && styles.tabLabelActive,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
           ) : null}
@@ -282,51 +220,28 @@ const styles = StyleSheet.create({
   sceneHidden: {
     display: 'none',
   },
-  barDock: {
-    position: 'absolute',
-    left: 32,
-    right: 32,
-    alignItems: 'center',
+  bar: {
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  barPill: {
-    width: '100%',
-    maxWidth: 312,
-    height: ANDROID_TAB_BAR_HEIGHT,
-    borderRadius: Radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: PILL_PADDING,
-    elevation: 10,
-  },
-  barInner: {
-    flex: 1,
+  barRow: {
+    height: TAB_ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    position: 'relative',
-  },
-  slidingLens: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: Radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   tabItem: {
     flex: 1,
     height: '100%',
-    borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    zIndex: 1,
+    gap: 3,
   },
   tabPressed: {
     transform: [{ scale: 0.94 }],
   },
   tabLabel: {
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '500',
-    lineHeight: 13,
+    lineHeight: 14,
   },
   tabLabelActive: {
     fontWeight: '600',

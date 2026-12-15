@@ -1,7 +1,7 @@
 // LAN transfer session state machine: pairing, WebSocket lifecycle with
 // honest status + reconnect backfill, File-API chunked upload, and safe download.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Image, Platform } from 'react-native';
+import { AppState, Image, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import * as Clipboard from 'expo-clipboard';
@@ -10,6 +10,7 @@ import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import { useHaptics } from '../context/HapticContext';
+import { showAlert } from '../components/AppDialog';
 import { TRANSFER_DOWNLOAD_DIR } from '../lib/blobCache';
 import {
   buildTransferUrl,
@@ -538,7 +539,7 @@ export function useTransferSession() {
       return true;
     } catch {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
-      Alert.alert('发送失败', '请检查局域网连接');
+      showAlert('发送失败', '请检查局域网连接');
       return false;
     } finally {
       clearTimeout(timer);
@@ -547,7 +548,7 @@ export function useTransferSession() {
 
   const uploadFile = useCallback(async (uri: string, name: string, mimeType: string) => {
     if (!connection) {
-      Alert.alert('上传失败', '连接信息已失效，请重新扫描电脑端二维码。');
+      showAlert('上传失败', '连接信息已失效，请重新扫描电脑端二维码。');
       return;
     }
     setIsUploading(true);
@@ -636,7 +637,7 @@ export function useTransferSession() {
     } catch (error) {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       const message = error instanceof Error ? error.message : '未知错误';
-      Alert.alert('上传失败', `无法发送文件，请检查电脑端连接状态。\n${message}`);
+      showAlert('上传失败', `无法发送文件，请检查电脑端连接状态。\n${message}`);
     } finally {
       setIsUploading(false);
       setUploadProgress(0);
@@ -650,7 +651,7 @@ export function useTransferSession() {
 
   const downloadMessage = useCallback(async (item: TransferMessage) => {
     if (!connection) {
-      Alert.alert('下载失败', '连接信息已失效，请重新扫描电脑端二维码。');
+      showAlert('下载失败', '连接信息已失效，请重新扫描电脑端二维码。');
       return;
     }
 
@@ -665,22 +666,22 @@ export function useTransferSession() {
       if (item.msg_type === 'image') {
         const { status } = await MediaLibrary.requestPermissionsAsync(true);
         if (status !== 'granted') {
-          Alert.alert('权限不足', '需要相册写入权限才能保存图片。');
+          showAlert('权限不足', '需要相册写入权限才能保存图片。');
           return;
         }
         await MediaLibrary.saveToLibraryAsync(localUri);
         await LegacyFileSystem.deleteAsync(localUri, { idempotent: true }).catch(() => {});
         triggerHaptic('success');
-        Alert.alert('已存入相册', `图片 ${displayName} 已存入系统相册`);
+        showAlert('已存入相册', `图片 ${displayName} 已存入系统相册`);
       } else {
         await Sharing.shareAsync(localUri);
       }
     } catch (error) {
       if (error instanceof TransferHttpError && (error.status === 401 || error.status === 403)) {
         setLinkStatus('expired');
-        Alert.alert('连接已失效', '电脑重新打开了互传，请重新扫码配对。');
+        showAlert('连接已失效', '电脑重新打开了互传，请重新扫码配对。');
       } else {
-        Alert.alert('下载失败', '无法拉取文件，请检查局域网连接');
+        showAlert('下载失败', '无法拉取文件，请检查局域网连接');
       }
     }
   }, [connection, triggerHaptic]);

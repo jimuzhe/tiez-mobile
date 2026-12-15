@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   AppState,
   Keyboard,
   Linking,
@@ -24,6 +23,8 @@ import {
   showAndroidInputMethodPicker,
 } from '../lib/keyboardClipboard';
 import { KeyboardEnablePreview, KeyboardSwitchHint } from './KeyboardVisualPreview';
+import { syncKeyboardAutoRefreshIfEligible } from '../lib/sync';
+import { showAlert } from './AppDialog';
 
 const IS_ANDROID = Platform.OS === 'android';
 const IOS = Platform.OS === 'ios';
@@ -124,6 +125,7 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
         await onPrepareKeyboard();
       } else {
         await setKeyboardClipboardEnabled(true);
+        await syncKeyboardAutoRefreshIfEligible();
       }
     } catch {
       // Best-effort: never block jumping to system settings.
@@ -131,7 +133,7 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
 
     if (IS_ANDROID) {
       openAndroidKeyboardSettings().catch(() => {
-        Alert.alert('无法打开系统设置', '请手动前往系统「语言与输入法」勾选「TieZ 剪贴板」。');
+        showAlert('无法打开系统设置', '请手动前往系统「语言与输入法」勾选「TieZ 剪贴板」。');
       });
     } else {
       void Linking.openSettings();
@@ -238,7 +240,7 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
               pressed && IOS && styles.pressed,
             ]}
           >
-            <Feather name="globe" size={16} color={colors.text} />
+            <Feather name="grid" size={16} color={colors.text} />
             <Text style={[styles.actionBtnText, { color: colors.text }]}>选择「TieZ 剪贴板」</Text>
           </Pressable>
         ) : null}

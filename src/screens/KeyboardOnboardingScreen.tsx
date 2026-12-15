@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   AppState,
   Image,
   Keyboard,
@@ -28,7 +27,9 @@ import {
   showAndroidInputMethodPicker,
 } from '../lib/keyboardClipboard';
 import { markKeyboardOnboardingSeen } from '../lib/onboarding';
+import { syncKeyboardAutoRefreshIfEligible } from '../lib/sync';
 import { KeyboardEnablePreview, KeyboardSwitchHint } from '../components/KeyboardVisualPreview';
+import { showAlert } from '../components/AppDialog';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'KeyboardOnboarding'>;
@@ -100,12 +101,13 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
     openedSettingsRef.current = true;
     try {
       await setKeyboardClipboardEnabled(true);
+      await syncKeyboardAutoRefreshIfEligible();
     } catch {
       // Best-effort: never block opening system settings.
     }
     if (IS_ANDROID) {
       openAndroidKeyboardSettings().catch(() => {
-        Alert.alert('无法打开系统设置', '请手动前往系统「语言与输入法」勾选「TieZ 剪贴板」。');
+        showAlert('无法打开系统设置', '请手动前往系统「语言与输入法」勾选「TieZ 剪贴板」。');
       });
     } else {
       void Linking.openSettings();
@@ -255,7 +257,7 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
                     pressed && IS_IOS && styles.pressed,
                   ]}
                 >
-                  <Feather name="globe" size={16} color={colors.text} />
+                  <Feather name="grid" size={16} color={colors.text} />
                   <Text style={[styles.secondaryBtnText, { color: colors.text }]}>选择「TieZ 剪贴板」</Text>
                 </Pressable>
               ) : null}

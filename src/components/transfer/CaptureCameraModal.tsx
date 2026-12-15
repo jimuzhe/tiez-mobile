@@ -2,7 +2,6 @@
 // Mounted only while visible so CameraView & AVPlayer/ExoPlayer release cleanly on close.
 import { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   GestureResponderEvent,
   Image,
   Modal,
@@ -19,6 +18,7 @@ import { Camera, CameraView, type FocusMode } from 'expo-camera';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { showAlert } from '../AppDialog';
 
 const MAX_VIDEO_DURATION_SECONDS = 15;
 
@@ -134,7 +134,7 @@ export default function CaptureCameraModal({ onClose, onConfirm }: Props) {
         }
       } catch (error) {
         resetRecording();
-        Alert.alert('录像失败', error instanceof Error ? error.message : '请稍后重试');
+        showAlert('录像失败', error instanceof Error ? error.message : '请稍后重试');
       }
     }, 200);
 
@@ -193,7 +193,7 @@ export default function CaptureCameraModal({ onClose, onConfirm }: Props) {
       if (!photo?.uri) return;
       setDraft({ uri: photo.uri, kind: 'image', mimeType: 'image/jpeg', fileName: 'photo.jpg' });
     } catch {
-      Alert.alert('拍照失败', '请稍后重试');
+      showAlert('拍照失败', '请稍后重试');
     }
   };
 
@@ -202,7 +202,7 @@ export default function CaptureCameraModal({ onClose, onConfirm }: Props) {
     didLongPressRef.current = true;
     const micPermission = await Camera.requestMicrophonePermissionsAsync();
     if (!micPermission.granted) {
-      Alert.alert('权限不足', '录制视频需要麦克风权限');
+      showAlert('权限不足', '录制视频需要麦克风权限');
       didLongPressRef.current = false;
       return;
     }

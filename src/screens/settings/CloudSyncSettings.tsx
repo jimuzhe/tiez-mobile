@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import QrScanner from '../../components/QrScanner';
+import { showAlert } from '../../components/AppDialog';
 import { useTheme } from '../../theme/ThemeContext';
 import { useHaptics } from '../../context/HapticContext';
-import { Radius } from '../../theme/tokens';
-import { testMqttConnection, testWebDavConnection, type MqttProtocol } from '../../lib/sync';
+import { FontSize, Radius, Space } from '../../theme/tokens';
+import {
+  isMqttConfigured,
+  isWebDavConfigured,
+  testMqttConnection,
+  testWebDavConnection,
+  type MqttProtocol,
+} from '../../lib/sync';
 import { useSettings, type ConfigScanKind } from './SettingsModel';
 import { Field, FormBlock, Group, Note, PrimaryButton, SecondaryButton, SettingsPage } from './ui';
 
@@ -45,13 +52,16 @@ const EMPTY_MQTT: MqttDraft = {
   mqttTopic: '',
 };
 
-/** 云端同步: independent WebDAV & MQTT drafts with connectivity test and desktop QR import. */
+/** 云端同步: clean segmented WebDAV / MQTT views with smart QR import and collapsible MQTT advanced fields. */
 export default function CloudSyncSettings() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { triggerHaptic } = useHaptics();
   const s = useSettings();
   const sync = s.syncSettings;
-  const [scanKind, setScanKind] = useState<ConfigScanKind | null>(null);
+
+  const [tab, setTab] = useState<ConfigScanKind>('webdav');
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [showMqttAdvanced, setShowMqttAdvanced] = useState(false);
   const [webdav, setWebdav] = useState<WebDavDraft>(EMPTY_WEBDAV);
   const [mqtt, setMqtt] = useState<MqttDraft>(EMPTY_MQTT);
   const [testingWebDav, setTestingWebDav] = useState(false);
@@ -78,15 +88,18 @@ export default function CloudSyncSettings() {
     });
   }, [sync]);
 
-  const openScanner = (kind: ConfigScanKind) => {
+  const webdavReady = sync ? isWebDavConfigured(sync) : false;
+  const mqttReady = sync ? isMqttConfigured(sync) : false;
+
+  const openScanner = () => {
     triggerHaptic();
-    setScanKind(kind);
+    setScannerOpen(true);
   };
 
   const onScan = async (data: string) => {
-    if (!scanKind) return;
-    await s.applyConfigQr(scanKind, data);
-    setScanKind(null);
+    const importedKind = await s.applyConfigQr(data);
+    setTab(importedKind);
+    setScannerOpen(false);
   };
 
   const setWebdavField = <K extends keyof WebDavDraft>(field: K) => (value: WebDavDraft[K]) => {
@@ -109,12 +122,12 @@ export default function CloudSyncSettings() {
 
   const saveWebDav = async () => {
     triggerHaptic();
-    await s.savePatch(webdav, { alertTitle: '已保存', alertMessage: 'WebDAV 配置已经更新' });
+    await s.savePatch(webdav, { alertTitle: '已保存', alertMessage: 'WebDAV 配置已更新' });
   };
 
   const saveMqtt = async () => {
     triggerHaptic();
-    await s.savePatch(mqtt, { alertTitle: '已保存', alertMessage: 'MQTT 配置已经更新' });
+    await s.savePatch(mqtt, { alertTitle: '已保存', alertMessage: 'MQTT 配置已更新' });
   };
 
   const runTestWebDav = async () => {
@@ -124,10 +137,10 @@ export default function CloudSyncSettings() {
     try {
       await testWebDavConnection(webdav);
       triggerHaptic('success');
-      Alert.alert('连接成功', 'WebDAV 服务器可以正常访问。');
+      showAlert('连接成功', 'WebDAV 服务器可以正常访问。');
     } catch (error) {
       triggerHaptic('error');
-      Alert.alert('连接失败', error instanceof Error ? error.message : '无法连接到 WebDAV 服务器');
+      showAlert('连接失败', error instanceof Error ? error.message : '无法连接到 WebDAV 服务器');
     } finally {
       setTestingWebDav(false);
     }
@@ -140,10 +153,10 @@ export default function CloudSyncSettings() {
     try {
       await testMqttConnection({ ...sync, ...mqtt });
       triggerHaptic('success');
-      Alert.alert('连接成功', 'MQTT 服务器握手成功。');
+      showAlert('连接成功', 'MQTT 服务器握手成功。');
     } catch (error) {
       triggerHaptic('error');
-      Alert.alert('连接失败', error instanceof Error ? error.message : '无法连接到 MQTT 服务器');
+      showAlert('连接失败', error instanceof Error ? error.message : '无法连接到 MQTT 服务器');
     } finally {
       setTestingMqtt(false);
     }
@@ -151,115 +164,247 @@ export default function CloudSyncSettings() {
 
   return (
     <SettingsPage>
-      <Group title="WebDAV">
-        <FormBlock>
-          <SecondaryButton icon="camera" label="扫码导入电脑 WebDAV 配置" onPress={() => openScanner('webdav')} />
-          <Field label="服务器地址" value={webdav.webdavUrl} onChangeText={setWebdavField('webdavUrl')} placeholder="https://dav.example.com" />
-          <Field label="用户名" value={webdav.webdavUsername} onChangeText={setWebdavField('webdavUsername')} placeholder="your-username" />
-          <Field label="密码" value={webdav.webdavPassword} onChangeText={setWebdavField('webdavPassword')} placeholder="WebDAV Password" secureTextEntry />
-          <Field label="基础路径" value={webdav.webdavBasePath} onChangeText={setWebdavField('webdavBasePath')} placeholder="tiez-sync" />
-          {/^http:\/\//i.test(webdav.webdavUrl.trim()) ? (
-            <Note tone="warning">当前 WebDAV 使用未加密 HTTP。功能仍可使用，但账号和同步内容可能被截获，公网环境建议改为 HTTPS。</Note>
-          ) : null}
-          <View style={styles.buttonRow}>
-            <View style={styles.flex1}>
-              <SecondaryButton
-                icon="wifi"
-                label={testingWebDav ? '测试中…' : '测试连接'}
-                onPress={() => void runTestWebDav()}
-              />
-            </View>
-            <View style={styles.flex2}>
-              <PrimaryButton label={s.isSaving ? '保存中…' : '保存 WebDAV'} busy={s.isSaving} onPress={() => void saveWebDav()} />
-            </View>
-          </View>
-        </FormBlock>
-      </Group>
+      {/* Top segmented switcher: WebDAV | MQTT */}
+      <View
+        style={[
+          styles.tabBar,
+          { backgroundColor: colors.fill, borderColor: isDark ? colors.line : 'transparent' },
+        ]}
+        accessibilityRole="tablist"
+      >
+        {(
+          [
+            { id: 'webdav', label: 'WebDAV', ready: webdavReady },
+            { id: 'mqtt', label: 'MQTT', ready: mqttReady },
+          ] as const
+        ).map((item) => {
+          const active = tab === item.id;
+          return (
+            <Pressable
+              key={item.id}
+              onPress={() => {
+                triggerHaptic('selection');
+                setTab(item.id);
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              style={[
+                styles.tabItem,
+                active && [
+                  styles.tabItemActive,
+                  { backgroundColor: colors.segmentSelected },
+                  Platform.OS === 'android' && !isDark && styles.tabItemShadowAndroid,
+                ],
+              ]}
+            >
+              <Text
+                style={[
+                  styles.tabLabel,
+                  { color: active ? colors.text : colors.secondaryText, fontWeight: active ? '600' : '500' },
+                ]}
+              >
+                {item.label}
+              </Text>
+              {item.ready ? <View style={[styles.readyDot, { backgroundColor: colors.success }]} /> : null}
+            </Pressable>
+          );
+        })}
+      </View>
 
-      <Group title="MQTT" footer="可选，推送到电脑更快。">
-        <FormBlock>
-          <SecondaryButton icon="camera" label="扫码导入电脑 MQTT 配置" onPress={() => openScanner('mqtt')} />
-          <Field label="服务器地址 (Host)" value={mqtt.mqttServer} onChangeText={setMqttField('mqttServer')} placeholder="broker.emqx.io" />
-          <View style={styles.rowFields}>
-            <View style={styles.flex1}>
-              <Field label="端口" value={mqtt.mqttPort} onChangeText={setMqttField('mqttPort')} placeholder="8883" keyboardType="numeric" />
-            </View>
-            <View style={styles.flex2}>
-              <Text style={[styles.label, { color: colors.secondaryText }]}>协议</Text>
-              <View style={[styles.segment, { backgroundColor: colors.fill }]}>
-                {(['ws://', 'wss://'] as const).map((p) => {
-                  const on = mqtt.mqttProtocol === p;
-                  return (
-                    <Pressable
-                      key={p}
-                      onPress={() => setMqttField('mqttProtocol')(p)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      style={[styles.segmentItem, on && { backgroundColor: colors.segmentSelected }]}
-                    >
-                      <Text style={{ color: on ? colors.text : colors.secondaryText, fontWeight: on ? '600' : '400', fontSize: 15 }}>
-                        {p.replace('://', '')}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+      {tab === 'webdav' ? (
+        <Group>
+          <FormBlock>
+            <SecondaryButton icon="camera" label="扫码导入电脑配置" onPress={openScanner} />
+            <Field
+              label="服务器地址"
+              value={webdav.webdavUrl}
+              onChangeText={setWebdavField('webdavUrl')}
+              placeholder="https://dav.example.com"
+            />
+            <Field
+              label="用户名"
+              value={webdav.webdavUsername}
+              onChangeText={setWebdavField('webdavUsername')}
+              placeholder="your-username"
+            />
+            <Field
+              label="密码"
+              value={webdav.webdavPassword}
+              onChangeText={setWebdavField('webdavPassword')}
+              placeholder="WebDAV Password"
+              secureTextEntry
+            />
+            <Field
+              label="基础路径"
+              value={webdav.webdavBasePath}
+              onChangeText={setWebdavField('webdavBasePath')}
+              placeholder="tiez-sync"
+            />
+            {/^http:\/\//i.test(webdav.webdavUrl.trim()) ? (
+              <Note tone="warning">当前使用未加密 HTTP，公网环境建议改为 HTTPS。</Note>
+            ) : null}
+            <View style={styles.buttonRow}>
+              <View style={styles.flex1}>
+                <SecondaryButton
+                  icon="wifi"
+                  label={testingWebDav ? '测试中…' : '测试连接'}
+                  onPress={() => void runTestWebDav()}
+                />
+              </View>
+              <View style={styles.flex2}>
+                <PrimaryButton label={s.isSaving ? '保存中…' : '保存'} busy={s.isSaving} onPress={() => void saveWebDav()} />
               </View>
             </View>
-          </View>
-          <Field label="用户名（可选）" value={mqtt.mqttUsername} onChangeText={setMqttField('mqttUsername')} placeholder="Username" />
-          <Field label="密码（可选）" value={mqtt.mqttPassword} onChangeText={setMqttField('mqttPassword')} placeholder="Password" secureTextEntry />
-          <View style={styles.rowFields}>
-            <View style={styles.flex1}>
-              <Field label="WS 路径" value={mqtt.mqttWsPath} onChangeText={setMqttField('mqttWsPath')} placeholder="/mqtt" />
-            </View>
-            <View style={styles.flex1}>
-              <View style={styles.labelRow}>
-                <Text style={[styles.label, { color: colors.secondaryText }]}>客户端 ID</Text>
-                <Pressable
-                  hitSlop={8}
-                  accessibilityLabel="重新生成客户端 ID"
-                  onPress={() => {
-                    triggerHaptic();
-                    setMqttField('mqttClientId')(`tiez_mobile_${Math.random().toString(36).substring(2, 10)}`);
-                  }}
-                >
-                  <Feather name="refresh-cw" size={12} color={colors.secondaryText} />
-                </Pressable>
+          </FormBlock>
+        </Group>
+      ) : (
+        <Group footer="可选，在「推送方式」选 MQTT 后推送到电脑更快。">
+          <FormBlock>
+            <SecondaryButton icon="camera" label="扫码导入电脑配置" onPress={openScanner} />
+            <Field
+              label="服务器地址"
+              value={mqtt.mqttServer}
+              onChangeText={setMqttField('mqttServer')}
+              placeholder="broker.emqx.io"
+            />
+            <View style={styles.rowFields}>
+              <View style={styles.flex1}>
+                <Field
+                  label="端口"
+                  value={mqtt.mqttPort}
+                  onChangeText={setMqttField('mqttPort')}
+                  placeholder="8883"
+                  keyboardType="numeric"
+                />
               </View>
-              <Field value={mqtt.mqttClientId} onChangeText={setMqttField('mqttClientId')} placeholder="Mobile-Device" accessibilityLabel="客户端 ID" />
+              <View style={styles.flex2}>
+                <Text style={[styles.label, { color: colors.secondaryText }]}>协议</Text>
+                <View style={[styles.segment, { backgroundColor: colors.fill }]}>
+                  {(['ws://', 'wss://'] as const).map((p) => {
+                    const on = mqtt.mqttProtocol === p;
+                    return (
+                      <Pressable
+                        key={p}
+                        onPress={() => setMqttField('mqttProtocol')(p)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: on }}
+                        style={[styles.segmentItem, on && { backgroundColor: colors.segmentSelected }]}
+                      >
+                        <Text style={{ color: on ? colors.text : colors.secondaryText, fontWeight: on ? '600' : '400', fontSize: 15 }}>
+                          {p.replace('://', '')}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
             </View>
-          </View>
-          <Field label="推送主题 (Topic)" value={mqtt.mqttTopic} onChangeText={setMqttField('mqttTopic')} placeholder="tiez/your-unique-topic" />
-          {mqtt.mqttProtocol === 'ws://' ? (
-            <Note tone="warning">当前连接未加密。功能仍可使用，但用户名、密码和剪贴板内容可能被同一网络中的设备看到，建议优先使用 WSS。</Note>
-          ) : null}
-          <View style={styles.buttonRow}>
-            <View style={styles.flex1}>
-              <SecondaryButton
-                icon="wifi"
-                label={testingMqtt ? '测试中…' : '测试连接'}
-                onPress={() => void runTestMqtt()}
+            <Field
+              label="推送主题 (Topic)"
+              value={mqtt.mqttTopic}
+              onChangeText={setMqttField('mqttTopic')}
+              placeholder="tiez/your-unique-topic"
+            />
+
+            <Pressable
+              onPress={() => {
+                triggerHaptic('light');
+                setShowMqttAdvanced((v) => !v);
+              }}
+              accessibilityRole="button"
+              style={styles.advancedToggle}
+            >
+              <Text style={[styles.advancedToggleText, { color: colors.secondaryText }]}>
+                更多选项（账号 / 路径 / 客户端 ID）
+              </Text>
+              <Feather
+                name={showMqttAdvanced ? 'chevron-up' : 'chevron-down'}
+                size={16}
+                color={colors.mutedText}
               />
+            </Pressable>
+
+            {showMqttAdvanced ? (
+              <View style={styles.advancedBox}>
+                <Field
+                  label="用户名（可选）"
+                  value={mqtt.mqttUsername}
+                  onChangeText={setMqttField('mqttUsername')}
+                  placeholder="Username"
+                />
+                <Field
+                  label="密码（可选）"
+                  value={mqtt.mqttPassword}
+                  onChangeText={setMqttField('mqttPassword')}
+                  placeholder="Password"
+                  secureTextEntry
+                />
+                <View style={styles.rowFields}>
+                  <View style={styles.flex1}>
+                    <Field
+                      label="WS 路径"
+                      value={mqtt.mqttWsPath}
+                      onChangeText={setMqttField('mqttWsPath')}
+                      placeholder="/mqtt"
+                    />
+                  </View>
+                  <View style={styles.flex1}>
+                    <View style={styles.labelRow}>
+                      <Text style={[styles.label, { color: colors.secondaryText }]}>客户端 ID</Text>
+                      <Pressable
+                        hitSlop={8}
+                        accessibilityLabel="重新生成客户端 ID"
+                        onPress={() => {
+                          triggerHaptic();
+                          setMqttField('mqttClientId')(`tiez_mobile_${Math.random().toString(36).substring(2, 10)}`);
+                        }}
+                      >
+                        <Feather name="refresh-cw" size={12} color={colors.secondaryText} />
+                      </Pressable>
+                    </View>
+                    <Field
+                      value={mqtt.mqttClientId}
+                      onChangeText={setMqttField('mqttClientId')}
+                      placeholder="Mobile-Device"
+                      accessibilityLabel="客户端 ID"
+                    />
+                  </View>
+                </View>
+              </View>
+            ) : null}
+
+            {mqtt.mqttProtocol === 'ws://' ? (
+              <Note tone="warning">当前连接未加密，建议优先使用 WSS。</Note>
+            ) : null}
+
+            <View style={styles.buttonRow}>
+              <View style={styles.flex1}>
+                <SecondaryButton
+                  icon="wifi"
+                  label={testingMqtt ? '测试中…' : '测试连接'}
+                  onPress={() => void runTestMqtt()}
+                />
+              </View>
+              <View style={styles.flex2}>
+                <PrimaryButton label={s.isSaving ? '保存中…' : '保存'} busy={s.isSaving} onPress={() => void saveMqtt()} />
+              </View>
             </View>
-            <View style={styles.flex2}>
-              <PrimaryButton label={s.isSaving ? '保存中…' : '保存 MQTT'} busy={s.isSaving} onPress={() => void saveMqtt()} />
-            </View>
-          </View>
-        </FormBlock>
-      </Group>
+          </FormBlock>
+        </Group>
+      )}
 
       <Modal
-        visible={scanKind !== null}
+        visible={scannerOpen}
         animationType="slide"
         presentationStyle="fullScreen"
-        onRequestClose={() => setScanKind(null)}
+        onRequestClose={() => setScannerOpen(false)}
       >
         <QrScanner
-          title={scanKind === 'mqtt' ? '扫码导入 MQTT 配置' : '扫码导入 WebDAV 配置'}
-          hint={`打开电脑端 TieZ 设置中的 ${scanKind === 'mqtt' ? 'MQTT' : 'WebDAV'} 二维码扫描`}
-          active={scanKind !== null}
+          title="扫码导入电脑同步配置"
+          hint="打开电脑端 TieZ 设置中的 WebDAV 或 MQTT 二维码扫描"
+          active={scannerOpen}
           onScan={onScan}
-          onClose={() => setScanKind(null)}
+          onClose={() => setScannerOpen(false)}
         />
       </Modal>
     </SettingsPage>
@@ -267,12 +412,59 @@ export default function CloudSyncSettings() {
 }
 
 const styles = StyleSheet.create({
+  tabBar: {
+    flexDirection: 'row',
+    marginHorizontal: Space.page,
+    marginBottom: 16,
+    padding: 3,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  tabItem: {
+    flex: 1,
+    height: 38,
+    borderRadius: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  tabItemActive: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+  },
+  tabItemShadowAndroid: {
+    elevation: 1,
+  },
+  tabLabel: {
+    fontSize: 15,
+  },
+  readyDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
   rowFields: { flexDirection: 'row', gap: 12 },
   buttonRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
   flex1: { flex: 1 },
   flex2: { flex: 2 },
-  label: { fontSize: 13, marginBottom: 6 },
+  label: { fontSize: FontSize.secondary, marginBottom: 6 },
   labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   segment: { flexDirection: 'row', borderRadius: Radius.list, padding: 2, height: 44 },
   segmentItem: { flex: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  advancedToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+  advancedToggleText: {
+    fontSize: FontSize.secondary,
+    fontWeight: '500',
+  },
+  advancedBox: {
+    gap: 12,
+  },
 });

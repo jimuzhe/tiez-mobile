@@ -1,11 +1,12 @@
 import { useRef, useEffect } from 'react';
-import { Alert, Platform, PanResponder, StyleSheet, Text, View } from 'react-native';
+import { Platform, PanResponder, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { MenuView } from '@react-native-menu/menu';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../../theme/ThemeContext';
 import { useHaptics } from '../../context/HapticContext';
 import AppSwitch from '../../components/AppSwitch';
+import AppMenu from '../../components/AppMenu';
+import { showAlert } from '../../components/AppDialog';
 import { FontSize, Space } from '../../theme/tokens';
 import { keyboardClipboardAvailable } from '../../lib/keyboardClipboard';
 import type { PushStrategy } from '../../lib/sync';
@@ -115,18 +116,17 @@ function HapticSlider() {
 }
 
 export default function SettingsHome({ navigation }: Props) {
-  const { themeMode, setThemeMode, colors, isDark } = useTheme();
+  const { themeMode, setThemeMode } = useTheme();
   const { triggerHaptic } = useHaptics();
   const s = useSettings();
   useRefreshCacheSizeOnFocus();
   const sync = s.syncSettings;
-  const menuTheme = isDark ? 'dark' : 'light';
   const keyboardBusy = s.isTogglingKeyboard || s.isSaving;
 
   const handleToggleKeyboardHistory = async (enabled: boolean) => {
     const ok = await s.toggleKeyboardHistory(enabled);
     if (ok && enabled && Platform.OS === 'android' && s.androidKeyboardAdded === false) {
-      Alert.alert(
+      showAlert(
         '还差一步启用系统键盘',
         '前往系统输入法设置勾选「TieZ 剪贴板」后即可切换使用。',
         [
@@ -141,28 +141,26 @@ export default function SettingsHome({ navigation }: Props) {
     <SettingsPage largeTitle="设置">
       <Group title="同步">
         <Row icon="cloud" label="云端同步" value={s.cloudSyncSummary} chevron onPress={() => navigation.navigate('CloudSync')} />
-        <MenuView
-          shouldOpenOnLongPress={false}
-          isAnchoredToRight
-          themeVariant={menuTheme}
+        <AppMenu
           title="推送方式"
-          onPressAction={({ nativeEvent }) => {
+          alignRight
+          onSelect={(id) => {
             triggerHaptic('selection');
-            void s.updateField('pushStrategy', nativeEvent.event as PushStrategy, { persist: true });
+            void s.updateField('pushStrategy', id as PushStrategy, { persist: true });
           }}
           actions={[
-            { id: 'webdav', title: 'WebDAV', state: sync?.pushStrategy === 'webdav' ? 'on' : 'off' },
-            { id: 'mqtt', title: 'MQTT', subtitle: '更快', state: sync?.pushStrategy === 'mqtt' ? 'on' : 'off' },
+            { id: 'webdav', title: 'WebDAV', androidIcon: 'cloud', state: sync?.pushStrategy === 'webdav' ? 'on' : 'off' },
+            { id: 'mqtt', title: 'MQTT', subtitle: '更快', androidIcon: 'zap', state: sync?.pushStrategy === 'mqtt' ? 'on' : 'off' },
           ]}
         >
           <Row icon="send" label="推送方式" value={sync?.pushStrategy === 'mqtt' ? 'MQTT' : 'WebDAV'} chevron />
-        </MenuView>
+        </AppMenu>
         <Row
           icon="zap"
-          label="打开时自动上传"
+          label="启动时自动上传剪贴板"
           right={
             <AppSwitch
-              accessibilityLabel="打开时自动上传"
+              accessibilityLabel="启动时自动上传剪贴板"
               value={!!sync?.autoPushOnLaunch}
               onValueChange={(value) => {
                 triggerHaptic();
@@ -244,18 +242,21 @@ export default function SettingsHome({ navigation }: Props) {
       ) : null}
 
       <Group title="通用">
-        <MenuView
-          shouldOpenOnLongPress={false}
-          isAnchoredToRight
-          themeVariant={menuTheme}
-          onPressAction={({ nativeEvent }) => {
+        <AppMenu
+          title="外观"
+          alignRight
+          onSelect={(id) => {
             triggerHaptic('selection');
-            setThemeMode(nativeEvent.event as (typeof THEME_OPTIONS)[number]['id']);
+            setThemeMode(id as (typeof THEME_OPTIONS)[number]['id']);
           }}
-          actions={THEME_OPTIONS.map((o) => ({ id: o.id, title: o.title, state: themeMode === o.id ? 'on' : 'off' }))}
+          actions={[
+            { id: 'System', title: '跟随系统', androidIcon: 'smartphone', state: themeMode === 'System' ? 'on' : 'off' },
+            { id: 'Light', title: '浅色', androidIcon: 'sun', state: themeMode === 'Light' ? 'on' : 'off' },
+            { id: 'Dark', title: '深色', androidIcon: 'moon', state: themeMode === 'Dark' ? 'on' : 'off' },
+          ]}
         >
           <Row icon="sun" label="外观" value={THEME_OPTIONS.find((o) => o.id === themeMode)?.title} chevron />
-        </MenuView>
+        </AppMenu>
         <HapticSlider />
         <Row icon="trash-2" label="清理本地缓存" value={s.cacheSizeLabel} onPress={s.clearCache} />
         <Row

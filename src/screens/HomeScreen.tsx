@@ -1,7 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   Pressable,
   RefreshControl,
@@ -32,6 +31,7 @@ import AddButton, { ADD_BUTTON_SIZE, FLOATING_GAP } from '../components/home/Add
 import RecordRow from '../components/home/RecordRow';
 import { copyRecordContent } from '../lib/recordActions';
 import { onToast, Toast, useToast } from '../components/Toast';
+import { showAlert } from '../components/AppDialog';
 import type { HomeStackParamList, RootStackParamList, TabParamList } from '../navigation/AppNavigator';
 
 /** Records rendered per page; more load as the list is scrolled. */
@@ -124,7 +124,7 @@ export default function HomeScreen({ navigation }: Props) {
     try {
       await sync.refresh();
     } catch (error) {
-      Alert.alert('拉取失败', error instanceof Error ? error.message : '拉取失败');
+      showAlert('拉取失败', error instanceof Error ? error.message : '拉取失败');
     } finally {
       setRefreshing(false);
     }
@@ -138,7 +138,7 @@ export default function HomeScreen({ navigation }: Props) {
       toast.show(texts.length > 1 ? `已上传 ${texts.length} 条` : '已上传');
       return true;
     } catch (error) {
-      Alert.alert('上传失败', error instanceof Error ? error.message : '上传失败');
+      showAlert('上传失败', error instanceof Error ? error.message : '上传失败');
       return false;
     } finally {
       setUploading(false);
@@ -162,7 +162,7 @@ export default function HomeScreen({ navigation }: Props) {
       triggerHaptic('success');
       toast.show('已复制');
     } catch (error) {
-      Alert.alert('复制失败', error instanceof Error ? error.message : '复制失败');
+      showAlert('复制失败', error instanceof Error ? error.message : '复制失败');
     }
   }, [openDetail, sync.markSelfClipboardText, toast.show, triggerHaptic]);
 
@@ -176,7 +176,7 @@ export default function HomeScreen({ navigation }: Props) {
       await sync.refresh();
       toast.show('已同步');
     } catch (err) {
-      Alert.alert('同步失败', err instanceof Error ? err.message : '同步失败');
+      showAlert('同步失败', err instanceof Error ? err.message : '同步失败');
     }
   };
   useEffect(() => onDeepLinkAction((action) => {
@@ -197,7 +197,7 @@ export default function HomeScreen({ navigation }: Props) {
     const status = sync.status;
     if (status.state === 'unconfigured') navigation.navigate('Settings', { screen: 'CloudSync', initial: false });
     else if (status.state === 'error') {
-      Alert.alert('同步失败', status.message, [
+      showAlert('同步失败', status.message, [
         { text: '关闭', style: 'cancel' },
         { text: '重试', onPress: () => void onRefresh() },
       ]);
@@ -221,11 +221,10 @@ export default function HomeScreen({ navigation }: Props) {
   const firstLoad = sync.status.state === 'syncing' && sync.records.length === 0;
   const pending = sync.pendingClipboard;
 
-  // Both iOS (translucent/glass tab bar) and Android (floating capsule tab bar)
-  // render list content behind the bottom bar, so lift floating controls above it.
-  const floatBottom = tabBarHeight + FLOATING_GAP;
+  // iOS content runs under the translucent/glass tab bar; Android uses a clean docked bar below.
+  const floatBottom = (Platform.OS === 'ios' ? tabBarHeight + FLOATING_GAP : 16);
   const FLOAT_ROW_HEIGHT = ADD_BUTTON_SIZE;
-  const listBottom = (Platform.OS === 'android' ? tabBarHeight : 0) + FLOAT_ROW_HEIGHT + 32;
+  const listBottom = FLOAT_ROW_HEIGHT + 32;
 
   const openUpload = useCallback((text?: string) => {
     navigation.navigate('Upload', text ? { text } : undefined);
