@@ -5,19 +5,25 @@ struct KeyboardClipboardItem: Codable, Equatable {
 
   let kind: Kind
   let text: String
+  let preview: String?
   let html: String?
   let image: String?
   let blobHash: String?
+  let contentBlobHash: String?
   let timestamp: Double?
+  let isPinned: Bool?
 
-  init(kind: Kind = .text, text: String = "", html: String? = nil, image: String? = nil,
-       blobHash: String? = nil, timestamp: Double? = nil) {
+  init(kind: Kind = .text, text: String = "", preview: String? = nil, html: String? = nil, image: String? = nil,
+       blobHash: String? = nil, contentBlobHash: String? = nil, timestamp: Double? = nil, isPinned: Bool? = nil) {
     self.kind = kind
     self.text = text
+    self.preview = preview
     self.html = html
     self.image = image
     self.blobHash = blobHash
+    self.contentBlobHash = contentBlobHash
     self.timestamp = timestamp
+    self.isPinned = isPinned
   }
 
   init(from decoder: Decoder) throws {
@@ -28,10 +34,13 @@ struct KeyboardClipboardItem: Codable, Equatable {
     let item = try decoder.container(keyedBy: CodingKeys.self)
     self.init(kind: try item.decode(Kind.self, forKey: .kind),
               text: try item.decode(String.self, forKey: .text),
+              preview: try item.decodeIfPresent(String.self, forKey: .preview),
               html: try item.decodeIfPresent(String.self, forKey: .html),
               image: try item.decodeIfPresent(String.self, forKey: .image),
               blobHash: try item.decodeIfPresent(String.self, forKey: .blobHash),
-              timestamp: try item.decodeIfPresent(Double.self, forKey: .timestamp))
+              contentBlobHash: try item.decodeIfPresent(String.self, forKey: .contentBlobHash),
+              timestamp: try item.decodeIfPresent(Double.self, forKey: .timestamp),
+              isPinned: try item.decodeIfPresent(Bool.self, forKey: .isPinned))
   }
 }
 
@@ -41,8 +50,9 @@ struct KeyboardHistory: Codable {
   let items: [KeyboardClipboardItem]
   let updatedAt: Date?
 
-  static let itemLimit = 20
+  static let itemLimit = 30
   static let textLimit = 16_384
+  static let longTextLimit = 256 * 1024
   static let inlineMediaBudget = 2 * 1024 * 1024
   static let htmlLimit = 2 * 1024 * 1024
   static let imageLimit = 8 * 1024 * 1024

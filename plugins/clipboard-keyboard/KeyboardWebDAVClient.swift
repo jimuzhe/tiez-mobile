@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 struct KeyboardRemoteCache: Codable {
-  static let mediaFormat = 1
+  static let mediaFormat = 3
 
   let revision: UUID?
   let connectionID: UUID
@@ -40,14 +40,19 @@ private struct KeyboardWebDAVBatch: Decodable {
 private struct KeyboardWebDAVItem: Decodable {
   let content_type: String
   let content: String
+  let preview: String?
   let content_hash: Int64?
   let content_blob_hash: String?
   let html_content: String?
   let html_blob_hash: String?
+  let is_pinned: Bool?
+  let pinned_order: Int64?
   let deleted_at: Int64?
   let timestamp: Int64
 
   var isDeleted: Bool { (deleted_at ?? 0) > 0 }
+  var isPinned: Bool { is_pinned ?? false }
+  var pinnedOrder: Int64 { pinned_order ?? 0 }
   var isSupported: Bool { ["text", "url", "code", "rich_text", "image"].contains(content_type) }
   var changeTime: Int64 { max(timestamp, deleted_at ?? 0) }
 
@@ -126,11 +131,16 @@ struct KeyboardWebDAVClient {
     var items: [KeyboardClipboardItem] = []
     var seenText: Set<String> = []
     var inlineBudget = KeyboardHistory.inlineMediaBudget
-    let latest = entries.filter { !$0.value.isDeleted }.sorted {
-      $0.value.timestamp == $1.value.timestamp ? $0.key < $1.key : $0.value.timestamp > $1.value.timestamp
+    let latest = entries.filter { !$0.value.isDeleted }.sorted { lhs, rhs in
+      if lhs.value.isPinned != rhs.value.isPinned { return lhs.value.isPinned }
+      if lhs.value.isPinned, lhs.value.pinnedOrder != rhs.value.pinnedOrder {
+        return lhs.value.pinnedOrder > rhs.value.pinnedOrder
+      }
+      return lhs.value.timestamp == rhs.value.timestamp ? lhs.key < rhs.key : lhs.value.timestamp > rhs.value.timestamp
     }
     for (_, item) in latest {
       if items.count == KeyboardHistory.itemLimit { break }
+      let pinned: Bool? = item.isPinned ? true : nil
       if item.content_type == "image" {
         var image: String?
         if item.content_blob_hash == nil, item.content.hasPrefix("data:image/"), item.content.utf8.count <= inlineBudget {
@@ -139,7 +149,7 @@ struct KeyboardWebDAVClient {
         }
         if image != nil || item.content_blob_hash != nil {
           items.append(KeyboardClipboardItem(kind: .image, image: image, blobHash: item.content_blob_hash,
-                                            timestamp: Double(item.timestamp)))
+                                            timestamp: Double(item.timestamp), isPinned: pinned))
         }
         continue
       }
@@ -157,12 +167,25 @@ struct KeyboardWebDAVClient {
         let data = try await readBlob(kind: "content", hash: hash, maxBytes: KeyboardHistory.textLimit * 3)
         text = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
       }
+      let trimmedPreview = item.preview?.trimmingCharacters(in: .whitespacesAndNewlines)
+      let previewSnippet = (trimmedPreview?.isEmpty == false ? trimmedPreview : String(text.prefix(160)).trimmingCharacters(in: .whitespacesAndNewlines))
+        .flatMap { $0.isEmpty ? nil : String($0.prefix(160)) }
       if text.utf16.count > KeyboardHistory.textLimit { text = "" }
+      let normalizedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
       if html != nil || htmlHash != nil {
-        items.append(KeyboardClipboardItem(kind: .richText, text: text, html: html, blobHash: htmlHash,
-                                          timestamp: Double(item.timestamp)))
-      } else if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, seenText.insert(text).inserted {
-        items.append(KeyboardClipboardItem(text: text, timestamp: Double(item.timestamp)))
+        if !normalizedText.isEmpty, !seenText.insert(normalizedText).inserted { continue }
+        items.append(KeyboardClipboardItem(kind: .richText, text: text,
+                                          preview: normalizedText.isEmpty ? previewSnippet : nil,
+                                          html: html, blobHash: htmlHash,
+                                          contentBlobHash: normalizedText.isEmpty ? item.content_blob_hash : nil,
+                                          timestamp: Double(item.timestamp), isPinned: pinned))
+      } else if !normalizedText.isEmpty, seenText.insert(normalizedText).inserted {
+        items.append(KeyboardClipboardItem(text: text, timestamp: Double(item.timestamp), isPinned: pinned))
+      } else if normalizedText.isEmpty, let contentHash = item.content_blob_hash, !contentHash.isEmpty,
+                seenText.insert("blob:\(contentHash)").inserted {
+        items.append(KeyboardClipboardItem(kind: .text, text: "", preview: previewSnippet,
+                                          contentBlobHash: contentHash,
+                                          timestamp: Double(item.timestamp), isPinned: pinned))
       }
     }
     return KeyboardRemoteCache(revision: history.revision, connectionID: connectionID,
@@ -179,6 +202,15 @@ struct KeyboardWebDAVClient {
       throw KeyboardWebDAVError.assetTooLarge
     }
     return data
+  }
+
+  func fetchContentText(hash: String) async throws -> String {
+    defer { session.finishTasksAndInvalidate() }
+    guard let data = try await readBlob(kind: "content", hash: hash, maxBytes: KeyboardHistory.longTextLimit),
+          let text = String(data: data, encoding: .utf8) else {
+      throw KeyboardWebDAVError.assetTooLarge
+    }
+    return text
   }
 
   private func readBlob(kind: String, hash: String, maxBytes: Int) async throws -> Data? {

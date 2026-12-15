@@ -34,16 +34,19 @@ const keyboard = Platform.OS === 'ios' || Platform.OS === 'android'
 
 export const keyboardClipboardAvailable = keyboard !== null;
 export const MAX_KEYBOARD_TEXT_LENGTH = 16_384;
-export const MAX_KEYBOARD_HISTORY_ITEMS = 20;
+export const MAX_KEYBOARD_HISTORY_ITEMS = 30;
 export const KEYBOARD_INLINE_MEDIA_BUDGET = 2 * 1024 * 1024;
 
 export type KeyboardClipboardItem = {
   kind: 'text' | 'richText' | 'image';
   text: string;
+  preview?: string;
   html?: string;
   image?: string;
   blobHash?: string;
+  contentBlobHash?: string;
   timestamp?: number;
+  isPinned?: boolean;
 };
 
 let lastRefresh = 0;

@@ -411,7 +411,11 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     let time = item.timestamp.map {
       Date(timeIntervalSince1970: $0 / 1000).formatted(.relative(presentation: .named))
     }
-    let text = String(item.text.prefix(200))
+    let pinTag: String? = item.isPinned == true ? "已固定" : nil
+    let displaySource = item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ? (item.preview ?? "")
+      : item.text
+    let text = String(displaySource.prefix(200))
       .replacingOccurrences(of: "\r\n", with: " ")
       .replacingOccurrences(of: "\n", with: " ")
       .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -430,7 +434,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     switch item.kind {
     case .image:
       cell.title.text = "图片"
-      cell.meta.text = ["点按复制后粘贴", time].compactMap { $0 }.joined(separator: " · ")
+      cell.meta.text = [pinTag, "点按复制后粘贴", time].compactMap { $0 }.joined(separator: " · ")
       cell.meta.isHidden = false
       if let image = cachedThumbnail(for: item) {
         cell.thumb.image = image
@@ -442,17 +446,13 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
       cell.accessibilityHint = "复制图片，再在输入框粘贴"
     case .text, .richText:
       cell.title.text = text.isEmpty ? "带格式内容" : text
-      if item.text.isEmpty {
-        cell.meta.text = ["点按复制后粘贴", time].compactMap { $0 }.joined(separator: " · ")
-        cell.meta.isHidden = false
-        cell.accessibilityHint = "复制内容，再在输入框粘贴"
-      } else {
-        let kindTag: String? = looksLikeCode ? "代码" : (item.kind == .richText ? "富文本" : nil)
-        let metaText = [kindTag, time].compactMap { $0 }.joined(separator: " · ")
-        cell.meta.text = metaText
-        cell.meta.isHidden = metaText.isEmpty
-        cell.accessibilityHint = "插入到当前输入框"
-      }
+      let kindTag: String? = item.text.isEmpty
+        ? (item.kind == .richText ? "长富文本" : "长文本")
+        : (looksLikeCode ? "代码" : (item.kind == .richText ? "富文本" : nil))
+      let metaText = [pinTag, kindTag, time].compactMap { $0 }.joined(separator: " · ")
+      cell.meta.text = metaText
+      cell.meta.isHidden = metaText.isEmpty
+      cell.accessibilityHint = "插入到当前输入框"
     }
     cell.accessibilityTraits.insert(.button)
     return cell
@@ -545,6 +545,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
       return
     }
     let inline = item.kind == .image ? item.image : item.html
+    let hasContentBlob = item.kind != .image && !(item.contentBlobHash ?? "").isEmpty
     guard inline != nil || history.connectionID != nil else {
       showTemporaryStatus("请开启键盘自动拉取", color: KeyboardTheme.textSecondary)
       return
@@ -555,6 +556,24 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     copyTask = Task { [weak self] in
       guard let self else { return }
       do {
+        if hasContentBlob, let contentHash = item.contentBlobHash {
+          guard let connection = try KeyboardWebDAVConnection.read(), connection.id == history.connectionID else {
+            throw KeyboardWebDAVError.incompleteSync
+          }
+          let plain = try await KeyboardWebDAVClient(connection: connection).fetchContentText(hash: contentHash)
+          try Task.checkCancellation()
+          if let current = try? KeyboardHistory.read(), current.revision == history.revision,
+             contains(item, in: current) {
+            textDocumentProxy.insertText(plain)
+            feedback.success()
+            showTemporaryStatus("已输入", color: KeyboardTheme.success, duration: 1_100_000_000)
+          } else {
+            showTemporaryStatus("记录已更新", color: KeyboardTheme.textSecondary)
+            showHistory(try? KeyboardHistory.read())
+          }
+          copyTask = nil
+          return
+        }
         let content: Data
         if let inline {
           content = Data(inline.utf8)

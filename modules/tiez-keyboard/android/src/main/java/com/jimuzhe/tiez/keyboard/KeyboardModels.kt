@@ -4,12 +4,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object KeyboardLimits {
-  const val ITEM_LIMIT = 20
+  const val ITEM_LIMIT = 30
   const val TEXT_LIMIT = 16_384
+  const val LONG_TEXT_LIMIT = 512 * 1024
+  const val DIRECT_COMMIT_LIMIT = 128 * 1024
   const val INLINE_MEDIA_BUDGET = 2 * 1024 * 1024
   const val HTML_LIMIT = 2 * 1024 * 1024
   const val IMAGE_LIMIT = 8 * 1024 * 1024
-  const val REMOTE_MEDIA_FORMAT = 1
+  const val REMOTE_MEDIA_FORMAT = 3
 }
 
 enum class KeyboardItemKind(val wireName: String) {
@@ -29,18 +31,24 @@ enum class KeyboardItemKind(val wireName: String) {
 data class KeyboardClipboardItem(
   val kind: KeyboardItemKind = KeyboardItemKind.TEXT,
   val text: String = "",
+  val preview: String? = null,
   val html: String? = null,
   val image: String? = null,
   val blobHash: String? = null,
-  val timestamp: Double? = null
+  val contentBlobHash: String? = null,
+  val timestamp: Double? = null,
+  val isPinned: Boolean = false
 ) {
   fun toJson(): JSONObject = JSONObject().apply {
     put("kind", kind.wireName)
     put("text", text)
+    if (preview != null) put("preview", preview)
     if (html != null) put("html", html)
     if (image != null) put("image", image)
     if (blobHash != null) put("blobHash", blobHash)
+    if (contentBlobHash != null) put("contentBlobHash", contentBlobHash)
     if (timestamp != null) put("timestamp", timestamp)
+    if (isPinned) put("isPinned", true)
   }
 
   companion object {
@@ -52,10 +60,13 @@ data class KeyboardClipboardItem(
         KeyboardClipboardItem(
           kind = kind,
           text = text,
+          preview = raw.optStringOrNull("preview"),
           html = raw.optStringOrNull("html"),
           image = raw.optStringOrNull("image"),
           blobHash = raw.optStringOrNull("blobHash"),
-          timestamp = raw.optDoubleOrNull("timestamp")
+          contentBlobHash = raw.optStringOrNull("contentBlobHash"),
+          timestamp = raw.optDoubleOrNull("timestamp"),
+          isPinned = raw.optBoolean("isPinned", false)
         )
       }
       else -> null

@@ -386,6 +386,7 @@ class TieZKeyboardService : InputMethodService() {
     refreshStatus = null
     clearTempStatus()
     showHistory(KeyboardStorage.readHistory(this))
+    recyclerView.scrollToPosition(0)
     refreshHistory(manual = false)
   }
 
@@ -638,7 +639,7 @@ class TieZKeyboardService : InputMethodService() {
       setRefreshLoading(false)
       refreshStatus = null
       if (manual) {
-        showTemporaryStatus("请先在 App 配置同步", palette.textSecondary)
+        showTemporaryStatus("请开启「键盘自动拉取」", palette.textSecondary)
       }
       showHistory(storedHistory)
       return
@@ -656,7 +657,7 @@ class TieZKeyboardService : InputMethodService() {
           KeyboardConnectionStore.read(this@TieZKeyboardService)
         } ?: throw KeyboardWebDAVException.IncompleteSync()
 
-        val cached = withContext(Dispatchers.IO) {
+        val cached = if (manual) null else withContext(Dispatchers.IO) {
           KeyboardStorage.readRemoteCache(this@TieZKeyboardService, storedHistory)
         }
         val client = KeyboardWebDAVClient(connection)
@@ -737,8 +738,13 @@ class TieZKeyboardService : InputMethodService() {
     anchorView: View
   ) {
     val inline = if (item.kind == KeyboardItemKind.IMAGE) item.image else item.html
-    if (inline == null && history.connectionID == null) {
-      showTemporaryStatus("请开启键盘自动拉取", palette.textSecondary)
+    val needsNetwork = if (item.kind == KeyboardItemKind.IMAGE) {
+      inline == null
+    } else {
+      !item.contentBlobHash.isNullOrEmpty() || inline == null
+    }
+    if (needsNetwork && history.connectionID == null) {
+      showTemporaryStatus("请开启「键盘自动拉取」", palette.textSecondary)
       return
     }
 
@@ -748,26 +754,26 @@ class TieZKeyboardService : InputMethodService() {
 
     actionJob = serviceScope.launch {
       try {
-        val content: ByteArray = if (inline != null) {
-          inline.toByteArray(Charsets.UTF_8)
-        } else {
-          val conn = withContext(Dispatchers.IO) {
-            KeyboardConnectionStore.read(this@TieZKeyboardService)
-          }
-          if (conn == null || conn.id != history.connectionID) {
-            throw KeyboardWebDAVException.IncompleteSync()
-          }
-          KeyboardWebDAVClient(conn).fetchAsset(item)
-        }
-
-        val current = KeyboardStorage.readHistory(this@TieZKeyboardService)
-        if (current == null || current.revision != history.revision || !containsItem(item, current)) {
-          showTemporaryStatus("记录已更新", palette.textSecondary)
-          showHistory(current)
-          return@launch
-        }
-
         if (item.kind == KeyboardItemKind.IMAGE) {
+          val content: ByteArray = if (inline != null) {
+            inline.toByteArray(Charsets.UTF_8)
+          } else {
+            val conn = withContext(Dispatchers.IO) {
+              KeyboardConnectionStore.read(this@TieZKeyboardService)
+            }
+            if (conn == null || conn.id != history.connectionID) {
+              throw KeyboardWebDAVException.IncompleteSync()
+            }
+            KeyboardWebDAVClient(conn).fetchAsset(item)
+          }
+
+          val current = KeyboardStorage.readHistory(this@TieZKeyboardService)
+          if (current == null || current.revision != history.revision || !containsItem(item, current)) {
+            showTemporaryStatus("记录已更新", palette.textSecondary)
+            showHistory(current)
+            return@launch
+          }
+
           val prepared = withContext(Dispatchers.IO) {
             KeyboardMediaHelper.writeTempImageForShare(this@TieZKeyboardService, content)
           }
@@ -782,20 +788,78 @@ class TieZKeyboardService : InputMethodService() {
             hapticSuccess(anchorView)
             showTemporaryStatus("已复制图片，请粘贴", palette.accent, 2_400L)
           }
-        } else {
-          if (content.size > KeyboardLimits.HTML_LIMIT) {
-            throw KeyboardWebDAVException.AssetTooLarge()
+          return@launch
+        }
+
+        // Long plain text or rich text: prefer fetching the raw `content` blob so
+        // source code / long text stays exact, falling back to inline/blob HTML.
+        var plainText = item.text
+        var html: String? = item.html
+        if (!item.contentBlobHash.isNullOrEmpty()) {
+          val conn = withContext(Dispatchers.IO) {
+            KeyboardConnectionStore.read(this@TieZKeyboardService)
           }
-          val html = String(content, Charsets.UTF_8)
-          if (html.trim().isEmpty()) {
+          if (conn == null || conn.id != history.connectionID) {
             throw KeyboardWebDAVException.IncompleteSync()
           }
-          val fallbackPlain = item.text.ifEmpty {
-            HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim()
+          plainText = KeyboardWebDAVClient(conn).fetchContentText(item.contentBlobHash)
+        } else if (html == null) {
+          val conn = withContext(Dispatchers.IO) {
+            KeyboardConnectionStore.read(this@TieZKeyboardService)
           }
-          val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-          cm?.setPrimaryClip(ClipData.newHtmlText("TieZ", fallbackPlain, html))
-          hapticSuccess(anchorView)
+          if (conn == null || conn.id != history.connectionID) {
+            throw KeyboardWebDAVException.IncompleteSync()
+          }
+          val htmlBytes = KeyboardWebDAVClient(conn).fetchAsset(item)
+          if (htmlBytes.size > KeyboardLimits.HTML_LIMIT) {
+            throw KeyboardWebDAVException.AssetTooLarge()
+          }
+          html = String(htmlBytes, Charsets.UTF_8)
+        }
+
+        val current = KeyboardStorage.readHistory(this@TieZKeyboardService)
+        if (current == null || current.revision != history.revision || !containsItem(item, current)) {
+          showTemporaryStatus("记录已更新", palette.textSecondary)
+          showHistory(current)
+          return@launch
+        }
+
+        if (plainText.isEmpty() && !html.isNullOrBlank()) {
+          plainText = HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim()
+        }
+        if (plainText.isEmpty() && html.isNullOrBlank()) {
+          throw KeyboardWebDAVException.IncompleteSync()
+        }
+
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (!html.isNullOrBlank()) {
+          cm?.setPrimaryClip(ClipData.newHtmlText("TieZ", plainText, html))
+        } else {
+          cm?.setPrimaryClip(ClipData.newPlainText("TieZ", plainText))
+        }
+
+        val ic = currentInputConnection
+        val pasted = ic != null && try {
+          ic.performContextMenuAction(android.R.id.paste)
+        } catch (_: Throwable) {
+          false
+        }
+        val inserted = pasted || (
+          ic != null &&
+            plainText.isNotEmpty() &&
+            plainText.length <= KeyboardLimits.DIRECT_COMMIT_LIMIT &&
+            try {
+              ic.commitText(plainText, 1)
+            } catch (_: Throwable) {
+              false
+            }
+          )
+
+        hapticSuccess(anchorView)
+        if (inserted) {
+          showTemporaryStatus("已输入", palette.success, 1_100L)
+          scheduleAutoSwitchBack()
+        } else {
           showTemporaryStatus("已复制，请粘贴", palette.accent, 2_400L)
         }
       } catch (e: CancellationException) {
@@ -803,7 +867,7 @@ class TieZKeyboardService : InputMethodService() {
       } catch (_: KeyboardWebDAVException.AssetTooLarge) {
         showTemporaryStatus("内容过大", palette.textSecondary)
       } catch (_: Throwable) {
-        showTemporaryStatus("复制失败", palette.textSecondary)
+        showTemporaryStatus("输入失败", palette.textSecondary)
       } finally {
         actionJob = null
       }
@@ -1029,7 +1093,9 @@ class TieZKeyboardService : InputMethodService() {
       holder.photoIcon.imageTintList = ColorStateList.valueOf(palette.textSecondary)
 
       val timeLabel = item.timestamp?.let { formatRelativeTime(it.toLong()) }
-      val preview = item.text.take(200)
+      val pinLabel = if (item.isPinned) "已固定" else null
+      val displaySource = item.text.ifBlank { item.preview.orEmpty() }
+      val preview = displaySource.take(200)
         .replace("\r\n", " ")
         .replace("\n", " ")
         .trim()
@@ -1046,7 +1112,7 @@ class TieZKeyboardService : InputMethodService() {
       when (item.kind) {
         KeyboardItemKind.IMAGE -> {
           holder.titleView.text = "图片"
-          holder.metaView.text = listOfNotNull("点按发送或复制", timeLabel).joinToString(" · ")
+          holder.metaView.text = listOfNotNull(pinLabel, "点按发送或复制", timeLabel).joinToString(" · ")
           holder.metaView.visibility = View.VISIBLE
           holder.mediaSlot.visibility = View.VISIBLE
 
@@ -1065,19 +1131,16 @@ class TieZKeyboardService : InputMethodService() {
         KeyboardItemKind.TEXT, KeyboardItemKind.RICH_TEXT -> {
           holder.mediaSlot.visibility = View.GONE
           holder.titleView.text = preview.ifEmpty { "带格式内容" }
-          if (item.text.isEmpty()) {
-            holder.metaView.text = listOfNotNull("点按复制后粘贴", timeLabel).joinToString(" · ")
-            holder.metaView.visibility = View.VISIBLE
-          } else {
-            val tag = when {
-              looksLikeCode -> "代码"
-              item.kind == KeyboardItemKind.RICH_TEXT -> "富文本"
-              else -> null
-            }
-            val meta = listOfNotNull(tag, timeLabel).joinToString(" · ")
-            holder.metaView.text = meta
-            holder.metaView.visibility = if (meta.isEmpty()) View.GONE else View.VISIBLE
+          val tag = when {
+            item.text.isEmpty() && item.kind == KeyboardItemKind.RICH_TEXT -> "长富文本"
+            item.text.isEmpty() -> "长文本"
+            looksLikeCode -> "代码"
+            item.kind == KeyboardItemKind.RICH_TEXT -> "富文本"
+            else -> null
           }
+          val meta = listOfNotNull(pinLabel, tag, timeLabel).joinToString(" · ")
+          holder.metaView.text = meta
+          holder.metaView.visibility = if (meta.isEmpty()) View.GONE else View.VISIBLE
         }
       }
 

@@ -11,6 +11,7 @@ import {
   loadMobileSyncSettings,
   loadPushClipboardHistory,
   setE2eMismatchListener,
+  syncKeyboardAutoRefreshIfEligible,
   type LocalClipboardEntry,
   type MobileSyncSettings,
   type SyncedEntry,
@@ -105,6 +106,7 @@ export function useHomeSync() {
   /** Show the last pull from disk so cold start is not an empty spinner. */
   const hydrateFromCache = useCallback(async (nextSettings: MobileSyncSettings) => {
     if (!isWebDavConfigured(nextSettings)) return [];
+    void syncKeyboardAutoRefreshIfEligible(nextSettings).catch(() => {});
     const cached = await loadCachedWebDavEntries(nextSettings).catch(() => []);
     if (cached.length === 0) return [];
     setRemote(cached);

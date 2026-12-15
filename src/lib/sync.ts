@@ -8,6 +8,7 @@ import { clearTransferMediaCache, sendTransferText } from './transferApi';
 import {
   clearKeyboardClipboardDuring,
   keyboardClipboardAvailable,
+  isKeyboardAutoRefreshEnabled,
   isKeyboardClipboardEnabled,
   KEYBOARD_INLINE_MEDIA_BUDGET,
   MAX_KEYBOARD_HISTORY_ITEMS,
@@ -169,14 +170,17 @@ export const STORAGE_KEYS = {
   webdavLocalSeq: 'mobile.cloud_sync_webdav_local_seq',
   webdavOpCursorMap: 'mobile.cloud_sync_webdav_op_cursor_map',
   webdavSnapshotCursorMap: 'mobile.cloud_sync_webdav_snapshot_cursor_map',
+  webdavCacheSchemaVersion: 'mobile.cloud_sync_webdav_cache_schema_version',
   webdavLocalIndex: 'mobile.cloud_sync_webdav_local_index',
   webdavLocalItems: 'mobile.cloud_sync_webdav_local_items',
   webdavPulledItems: 'mobile.cloud_sync_webdav_pulled_items',
+  keyboardAutoRefreshOptOut: 'mobile.keyboard_auto_refresh_opt_out',
 } as const;
 
 const CACHE_KEY_PREFIXES = [
   STORAGE_KEYS.webdavOpCursorMap,
   STORAGE_KEYS.webdavSnapshotCursorMap,
+  STORAGE_KEYS.webdavCacheSchemaVersion,
   STORAGE_KEYS.webdavLocalIndex,
   STORAGE_KEYS.webdavLocalItems,
   STORAGE_KEYS.webdavPulledItems,
@@ -203,6 +207,8 @@ const DEFAULT_SETTINGS: MobileSyncSettings = {
 
 const MAX_LOCAL_SYNC_ITEMS = 200;
 const MAX_REMOTE_SYNC_ITEMS = 400;
+const MAX_REMOTE_TOMBSTONES = 800;
+const WEBDAV_CACHE_SCHEMA_VERSION = '3';
 const BLOB_CONCURRENCY = 4;
 const OPS_CONCURRENCY = 4;
 const LAN_PUSH_TIMEOUT_MS = 2500;
@@ -416,13 +422,12 @@ function computeSyncContentHash(contentType: string, content: string) {
 }
 
 function resolvedContentHash(item: CloudSyncItem) {
-  // With a blob hash, `content` may be a local file:// URI or compact cache
-  // placeholder ("[image content]" / preview): keep the original hash so cached
-  // rows stay deduplicated against incoming remote updates.
-  if (item.deleted_at === 0 && item.content && !item.content_blob_hash) {
-    return computeSyncContentHash(item.content_type, item.content);
+  // Prefer the wire `content_hash` when present so live items and deletion
+  // tombstones match identically across desktop, mobile app, and native keyboards.
+  if (item.content_hash && item.content_hash !== 0) {
+    return item.content_hash;
   }
-  return item.content_hash || computeSyncContentHash(item.content_type, item.content);
+  return computeSyncContentHash(item.content_type, item.content);
 }
 
 function syncKeyForItem(item: CloudSyncItem) {
@@ -452,9 +457,9 @@ function syncDigestForItem(item: CloudSyncItem) {
 function normalizeCloudItem(item: Partial<CloudSyncItem> & Pick<CloudSyncItem, 'content_type' | 'content'>): CloudSyncItem {
   const deletedAt = item.deleted_at ?? 0;
   const contentHash =
-    deletedAt === 0 && item.content && !item.content_blob_hash
-      ? computeSyncContentHash(item.content_type, item.content)
-      : item.content_hash || computeSyncContentHash(item.content_type, item.content);
+    item.content_hash && item.content_hash !== 0
+      ? item.content_hash
+      : computeSyncContentHash(item.content_type, item.content);
 
   return {
     content_type: item.content_type,
@@ -492,6 +497,10 @@ function toSyncedEntry(item: CloudSyncItem, index: number): SyncedEntry {
   };
 }
 
+function itemChangeTime(item: CloudSyncItem) {
+  return Math.max(item.timestamp || 0, item.deleted_at || 0);
+}
+
 function collapseItemsBySyncKey(items: CloudSyncItem[]) {
   const map = new Map<string, CloudSyncItem>();
 
@@ -501,7 +510,19 @@ function collapseItemsBySyncKey(items: CloudSyncItem[]) {
     if (!syncKey) return;
 
     const existing = map.get(syncKey);
-    if (!existing || item.timestamp >= existing.timestamp) {
+    if (!existing) {
+      map.set(syncKey, item);
+      return;
+    }
+
+    const existingChange = itemChangeTime(existing);
+    const incomingChange = itemChangeTime(item);
+    const existingDeleted = (existing.deleted_at ?? 0) > 0;
+    const incomingDeleted = (item.deleted_at ?? 0) > 0;
+    if (
+      incomingChange > existingChange ||
+      (incomingChange === existingChange && (incomingDeleted || !existingDeleted))
+    ) {
       map.set(syncKey, item);
     }
   });
@@ -511,6 +532,46 @@ function collapseItemsBySyncKey(items: CloudSyncItem[]) {
 
 function sortCloudItemsDesc(items: CloudSyncItem[]) {
   return [...items].sort((left, right) => right.timestamp - left.timestamp);
+}
+
+/** Matches HomeScreen ordering: pinned items first (by pinned_order, then newest), then recent. */
+function sortCloudItemsForDisplay(items: CloudSyncItem[]) {
+  return [...items].sort((left, right) => {
+    const leftPinned = left.is_pinned ? 1 : 0;
+    const rightPinned = right.is_pinned ? 1 : 0;
+    if (leftPinned !== rightPinned) return rightPinned - leftPinned;
+    if (leftPinned) {
+      const orderDiff = (right.pinned_order ?? 0) - (left.pinned_order ?? 0);
+      if (orderDiff !== 0) return orderDiff;
+    }
+    return right.timestamp - left.timestamp;
+  });
+}
+
+function pruneKeyboardShadowItems(items: CloudSyncItem[], dropAll = false): CloudSyncItem[] {
+  if (dropAll) {
+    return items.filter((item) => item.source_app !== 'keyboard');
+  }
+  const realItems = items.filter((item) => item.source_app !== 'keyboard' && isVisibleCloudItem(item));
+  const realTexts = new Set(
+    realItems
+      .filter((item) => item.content_type !== 'image' && item.content.trim().length > 0)
+      .map((item) => item.content.trim()),
+  );
+  const realHtmlBlobs = new Set(
+    realItems.map((item) => item.html_blob_hash).filter((v): v is string => !!v),
+  );
+  const realContentBlobs = new Set(
+    realItems.map((item) => item.content_blob_hash).filter((v): v is string => !!v),
+  );
+  return items.filter((item) => {
+    if (item.source_app !== 'keyboard') return true;
+    if (item.content_type !== 'image' && !item.content.trim()) return false;
+    if (item.content_type !== 'image' && realTexts.has(item.content.trim())) return false;
+    if (item.html_blob_hash && realHtmlBlobs.has(item.html_blob_hash)) return false;
+    if (item.content_blob_hash && realContentBlobs.has(item.content_blob_hash)) return false;
+    return true;
+  });
 }
 
 /**
@@ -553,9 +614,10 @@ async function enrichCloudItem(
     }
   }
 
-  // Mobile displays plain text for rich entries; the iOS keyboard fetches HTML
-  // blobs lazily on copy, so never eagerly download unused HTML blobs here.
-  if (item.content_type === 'rich_text') {
+  // Mobile displays plain text for rich entries; the keyboard fetches HTML
+  // blobs lazily on copy. Keep small inline HTML (when there is no blob hash)
+  // so keyboard snapshots published by the app match direct WebDAV pulls.
+  if (item.content_type === 'rich_text' && (item.html_blob_hash || (item.html_content?.length ?? 0) > 32_768)) {
     item.html_content = null;
   }
 
@@ -563,7 +625,7 @@ async function enrichCloudItem(
     item.preview = item.content_type === 'image' ? '图片' : item.content.slice(0, 160);
   }
 
-  if (item.deleted_at === 0 && item.content && !item.content_blob_hash) {
+  if (!item.content_hash && item.deleted_at === 0 && item.content && !item.content_blob_hash) {
     item.content_hash = computeSyncContentHash(item.content_type, item.content);
   }
 }
@@ -774,7 +836,9 @@ async function loadWebDavPulledItems(settings?: MobileSyncSettings) {
   if (!rawItems && spaceKey === 'default') {
     rawItems = await loadJsonStorage<CloudSyncItem[]>(STORAGE_KEYS.webdavPulledItems, []);
   }
-  const normalized = (rawItems || []).map((item) => normalizeCloudItem(item)).slice(0, MAX_REMOTE_SYNC_ITEMS);
+  const normalized = pruneKeyboardShadowItems(
+    (rawItems || []).map((item) => normalizeCloudItem(item)),
+  );
   return hydrateItemsFromBlobCache(normalized, spaceKey);
 }
 
@@ -782,8 +846,7 @@ async function saveWebDavPulledItems(items: CloudSyncItem[], settings?: MobileSy
   const spaceKey = getWebDavSyncSpaceKey(settings);
   await saveJsonStorage(
     getScopedStorageKey(STORAGE_KEYS.webdavPulledItems, spaceKey),
-    sortCloudItemsDesc(items)
-      .slice(0, MAX_REMOTE_SYNC_ITEMS)
+    capCloudItemsWithTombstones(items, MAX_REMOTE_SYNC_ITEMS)
       .map((item) => compactCloudItemForCache(item)),
   );
 }
@@ -1010,9 +1073,17 @@ async function resolveWebDavSyncHead(settings: MobileSyncSettings, paths: WebDav
   return rebuildWebDavSyncHead(settings, paths, spaceKey);
 }
 
+function capCloudItemsWithTombstones(items: CloudSyncItem[], maxActive: number) {
+  const active = sortCloudItemsDesc(items.filter((item) => (item.deleted_at ?? 0) <= 0)).slice(0, maxActive);
+  const tombstones = [...items.filter((item) => (item.deleted_at ?? 0) > 0)]
+    .sort((left, right) => itemChangeTime(right) - itemChangeTime(left))
+    .slice(0, MAX_REMOTE_TOMBSTONES);
+  return [...active, ...tombstones];
+}
+
 function mergeCloudItems(current: CloudSyncItem[], incoming: CloudSyncItem[], maxItems: number) {
   const merged = collapseItemsBySyncKey([...current, ...incoming]);
-  return sortCloudItemsDesc(Array.from(merged.values())).slice(0, maxItems);
+  return capCloudItemsWithTombstones(Array.from(merged.values()), maxItems);
 }
 
 function localEntryToCloudItem(entry: LocalClipboardEntry): CloudSyncItem {
@@ -1333,26 +1404,64 @@ export async function saveMobileSyncSettings(settings: MobileSyncSettings) {
   };
 
   if (keyboardClipboardAvailable && sourceChanged) {
-    return clearKeyboardClipboardDuring(persistAll, true);
+    await clearKeyboardClipboardDuring(persistAll, true);
+  } else {
+    await persistAll();
   }
-  return persistAll();
+
+  if (keyboardClipboardAvailable) {
+    await syncKeyboardAutoRefreshIfEligible(settings, { force: sourceChanged }).catch(() => {});
+  }
 }
 
-export function setKeyboardAutoRefresh(enabled: boolean) {
+async function buildKeyboardWebDavConnection(settings: MobileSyncSettings) {
+  const url = settings.webdavUrl.trim();
+  if (!/^https?:\/\//i.test(url)) return null;
+  return {
+    url,
+    basePath: normalizeWebDavBasePath(settings.webdavBasePath),
+    username: settings.webdavUsername.trim(),
+    password: settings.webdavPassword,
+    e2eKey: settings.e2eKey.trim(),
+    deviceID: await getMobileWebDavDeviceId(),
+  };
+}
+
+export async function setKeyboardAutoRefresh(enabled: boolean) {
+  if (enabled) {
+    await AsyncStorage.removeItem(STORAGE_KEYS.keyboardAutoRefreshOptOut).catch(() => {});
+  } else {
+    await AsyncStorage.setItem(STORAGE_KEYS.keyboardAutoRefreshOptOut, '1').catch(() => {});
+  }
   return setKeyboardAutoRefreshConnection(async () => {
     if (!enabled) return null;
     const settings = await loadMobileSyncSettings();
-    const url = settings.webdavUrl.trim();
-    if (!/^https?:\/\//i.test(url)) throw new Error('请先保存 WebDAV 同步地址。');
-    return {
-      url,
-      basePath: normalizeWebDavBasePath(settings.webdavBasePath),
-      username: settings.webdavUsername.trim(),
-      password: settings.webdavPassword,
-      e2eKey: settings.e2eKey.trim(),
-      deviceID: await getMobileWebDavDeviceId(),
-    };
+    const conn = await buildKeyboardWebDavConnection(settings);
+    if (!conn) throw new Error('请先保存 WebDAV 同步地址。');
+    return conn;
   });
+}
+
+/**
+ * Automatically syncs the saved WebDAV connection into the native keyboard
+ * whenever keyboard history is enabled and WebDAV is configured, unless the
+ * user explicitly turned off "键盘自动拉取".
+ */
+export async function syncKeyboardAutoRefreshIfEligible(
+  providedSettings?: MobileSyncSettings,
+  options: { force?: boolean } = {},
+): Promise<boolean> {
+  if (!keyboardClipboardAvailable) return false;
+  if (!(await isKeyboardClipboardEnabled())) return false;
+  const optedOut = (await AsyncStorage.getItem(STORAGE_KEYS.keyboardAutoRefreshOptOut).catch(() => null)) === '1';
+  if (optedOut) return false;
+
+  const settings = providedSettings ?? (await loadMobileSyncSettings());
+  if (!isWebDavConfigured(settings)) return false;
+  if (!options.force && (await isKeyboardAutoRefreshEnabled())) return true;
+
+  await setKeyboardAutoRefreshConnection(() => buildKeyboardWebDavConnection(settings));
+  return await isKeyboardAutoRefreshEnabled();
 }
 
 async function persistMobileSyncSettings(settings: MobileSyncSettings) {
@@ -1430,9 +1539,10 @@ async function buildKeyboardClipboardItems(cloudItems: CloudSyncItem[]): Promise
     return value;
   };
 
-  for (const item of sortCloudItemsDesc(cloudItems)) {
+  for (const item of sortCloudItemsForDisplay(cloudItems)) {
     if (items.length >= MAX_KEYBOARD_HISTORY_ITEMS) break;
     if (!isVisibleCloudItem(item)) continue;
+    const isPinned = item.is_pinned ? true : undefined;
     if (item.content_type === 'image') {
       const key = `image:${item.content_hash}`;
       if (seen.has(key)) continue;
@@ -1446,7 +1556,14 @@ async function buildKeyboardClipboardItems(cloudItems: CloudSyncItem[]): Promise
         image = embed(dataUrl);
       }
       if (image || item.content_blob_hash) {
-        items.push({ kind: 'image', text: '', image, blobHash: item.content_blob_hash ?? undefined, timestamp: item.timestamp });
+        items.push({
+          kind: 'image',
+          text: '',
+          image,
+          blobHash: item.content_blob_hash ?? undefined,
+          timestamp: item.timestamp,
+          isPinned,
+        });
         seen.add(key);
       }
       continue;
@@ -1455,19 +1572,41 @@ async function buildKeyboardClipboardItems(cloudItems: CloudSyncItem[]): Promise
     const text = item.content.length <= MAX_KEYBOARD_TEXT_LENGTH
       && (!item.content_blob_hash || item.content_hash === computeSyncContentHash(item.content_type, item.content))
       ? item.content : '';
+    const normalizedText = text.trim();
+    const previewSnippet = (item.preview?.trim() || item.content.slice(0, 160).trim()).slice(0, 160);
     if (item.content_type === 'rich_text') {
       const key = `richText:${item.content_hash}`;
-      if (seen.has(key)) continue;
+      if (seen.has(key) || (normalizedText && seen.has(`text:${normalizedText}`))) continue;
       const html = embed(item.html_content);
-      if (html || item.html_blob_hash) {
-        items.push({ kind: 'richText', text, html, blobHash: item.html_blob_hash ?? undefined, timestamp: item.timestamp });
+      if (html || item.html_blob_hash || item.content_blob_hash) {
+        items.push({
+          kind: 'richText',
+          text,
+          preview: normalizedText ? undefined : (previewSnippet || undefined),
+          html,
+          blobHash: item.html_blob_hash ?? undefined,
+          contentBlobHash: normalizedText ? undefined : (item.content_blob_hash ?? undefined),
+          timestamp: item.timestamp,
+          isPinned,
+        });
         seen.add(key);
+        if (normalizedText) seen.add(`text:${normalizedText}`);
         continue;
       }
     }
-    if (text.trim() && !seen.has(`text:${text}`)) {
-      items.push({ kind: 'text', text, timestamp: item.timestamp });
-      seen.add(`text:${text}`);
+    if (normalizedText && !seen.has(`text:${normalizedText}`)) {
+      items.push({ kind: 'text', text, timestamp: item.timestamp, isPinned });
+      seen.add(`text:${normalizedText}`);
+    } else if (!normalizedText && item.content_blob_hash && !seen.has(`contentBlob:${item.content_blob_hash}`)) {
+      items.push({
+        kind: 'text',
+        text: '',
+        preview: previewSnippet || undefined,
+        contentBlobHash: item.content_blob_hash,
+        timestamp: item.timestamp,
+        isPinned,
+      });
+      seen.add(`contentBlob:${item.content_blob_hash}`);
     }
   }
   return items;
@@ -1476,6 +1615,7 @@ async function buildKeyboardClipboardItems(cloudItems: CloudSyncItem[]): Promise
 /** Turn a keyboard snapshot row into a cloud item when it has enough identity. */
 function keyboardItemToCloudItem(item: KeyboardClipboardItem): CloudSyncItem | null {
   const timestamp = item.timestamp && item.timestamp > 0 ? item.timestamp : nowMs();
+  const isPinned = !!item.isPinned;
   if (item.kind === 'image') {
     const content = item.image?.startsWith('data:image/') ? item.image : '';
     if (!content && !item.blobHash) return null;
@@ -1488,21 +1628,25 @@ function keyboardItemToCloudItem(item: KeyboardClipboardItem): CloudSyncItem | n
         : hashBytes(utf8Encoder.encode(`blob:${item.blobHash}`)),
       timestamp,
       preview: '图片',
+      is_pinned: isPinned,
       source_app: 'keyboard',
     });
   }
 
   if (item.kind === 'richText') {
-    const text = item.text ?? '';
-    if (!text.trim() && !item.html && !item.blobHash) return null;
+    const text = (item.text ?? '').trim();
+    // Oversized rich_text items clear `text` in the keyboard; never fabricate an
+    // empty-content ghost row in the app's cache when we have no full text.
+    if (!text) return null;
     return normalizeCloudItem({
       content_type: 'rich_text',
-      content: text,
+      content: item.text,
       html_content: item.html ?? null,
       html_blob_hash: item.blobHash ?? null,
-      content_blob_hash: text.trim() ? null : item.blobHash ?? null,
+      content_blob_hash: null,
       timestamp,
-      preview: text.slice(0, 160) || '带格式内容',
+      preview: item.preview?.trim() || text.slice(0, 160),
+      is_pinned: isPinned,
       source_app: 'keyboard',
     });
   }
@@ -1511,9 +1655,10 @@ function keyboardItemToCloudItem(item: KeyboardClipboardItem): CloudSyncItem | n
   if (!text) return null;
   return normalizeCloudItem({
     content_type: 'text',
-    content: text,
+    content: item.text,
     timestamp,
     preview: text.slice(0, 160),
+    is_pinned: isPinned,
     source_app: 'keyboard',
   });
 }
@@ -1540,9 +1685,14 @@ function mergePulledWithKeyboard(appItems: CloudSyncItem[], keyboardItems: Keybo
   if (converted.length === 0) return appItems;
 
   const byBlob = new Map<string, CloudSyncItem>();
+  const knownText = new Set<string>();
   for (const item of appItems) {
+    if (!isVisibleCloudItem(item)) continue;
     if (item.content_blob_hash) byBlob.set(`content:${item.content_blob_hash}`, item);
     if (item.html_blob_hash) byBlob.set(`html:${item.html_blob_hash}`, item);
+    if (item.content_type !== 'image' && item.content.trim()) {
+      knownText.add(item.content.trim());
+    }
   }
 
   const enrichedFromBlobs: CloudSyncItem[] = [];
@@ -1574,6 +1724,11 @@ function mergePulledWithKeyboard(appItems: CloudSyncItem[], keyboardItems: Keybo
           timestamp: Math.max(existing.timestamp, item.timestamp),
         }),
       );
+      continue;
+    }
+    // Skip if the app already has this exact text under any content_type (code/url/rich_text/text)
+    // so the keyboard never injects a duplicate `source_app: "keyboard"` row.
+    if (item.content_type !== 'image' && knownText.has(item.content.trim())) {
       continue;
     }
     hashMergeable.push(item);
@@ -1625,7 +1780,16 @@ export async function fetchWebDavEntries(settings: MobileSyncSettings): Promise<
   const keyboardRefresh = startKeyboardClipboardRefresh();
   // Read-only pull uses paths directly without issuing 5 serial MKCOL requests.
   const paths = buildWebDavPaths(settings);
-  const cachedItems = await loadMergedCachedCloudItems(settings);
+  const schemaKey = getScopedStorageKey(STORAGE_KEYS.webdavCacheSchemaVersion, spaceKey);
+  const savedSchema = await AsyncStorage.getItem(schemaKey).catch(() => null);
+  const needsSchemaRebuild = savedSchema !== WEBDAV_CACHE_SCHEMA_VERSION;
+  if (needsSchemaRebuild) {
+    await Promise.all([
+      saveWebDavOpCursorMap({}, settings).catch(() => {}),
+      saveWebDavSnapshotCursorMap({}, settings).catch(() => {}),
+    ]);
+  }
+  const cachedItems = needsSchemaRebuild ? [] : await loadMergedCachedCloudItems(settings);
 
   let syncHead = await resolveWebDavSyncHead(settings, paths, spaceKey);
   const { headStale, items: hydratedOps } = await pullRemoteWebDavOpsFromHead(
@@ -1642,13 +1806,20 @@ export async function fetchWebDavEntries(settings: MobileSyncSettings): Promise<
     await uploadWebDavSyncHead(settings, paths.headPath, syncHead).catch(() => {});
   }
 
-  const pulledItems = await pullRemoteWebDavSnapshotsFromHead(
-    settings,
-    paths,
-    syncHead,
-    spaceKey,
-    hydratedOps,
+  const pulledItems = pruneKeyboardShadowItems(
+    await pullRemoteWebDavSnapshotsFromHead(
+      settings,
+      paths,
+      syncHead,
+      spaceKey,
+      hydratedOps,
+    ),
+    true,
   );
+  await saveWebDavPulledItems(pulledItems, settings).catch(() => {});
+  if (needsSchemaRebuild) {
+    await AsyncStorage.setItem(schemaKey, WEBDAV_CACHE_SCHEMA_VERSION).catch(() => {});
+  }
 
   reportE2eMismatch();
 

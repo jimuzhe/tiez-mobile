@@ -34,10 +34,13 @@ sealed class KeyboardWebDAVException(message: String) : Exception(message) {
 private data class RemoteWebDAVItem(
   val contentType: String,
   val content: String,
+  val preview: String?,
   val contentHash: Long?,
   val contentBlobHash: String?,
   val htmlContent: String?,
   val htmlBlobHash: String?,
+  val isPinned: Boolean,
+  val pinnedOrder: Long,
   val deletedAt: Long?,
   val timestamp: Long
 ) {
@@ -63,10 +66,13 @@ private data class RemoteWebDAVItem(
       return RemoteWebDAVItem(
         contentType = contentType,
         content = obj.optStringOrNull("content") ?: "",
+        preview = obj.optStringOrNull("preview"),
         contentHash = obj.optLongOrNull("content_hash"),
         contentBlobHash = obj.optStringOrNull("content_blob_hash"),
         htmlContent = obj.optStringOrNull("html_content"),
         htmlBlobHash = obj.optStringOrNull("html_blob_hash"),
+        isPinned = obj.optBoolean("is_pinned", false),
+        pinnedOrder = obj.optLongOrNull("pinned_order") ?: 0L,
         deletedAt = obj.optLongOrNull("deleted_at"),
         timestamp = timestamp
       )
@@ -181,7 +187,9 @@ class KeyboardWebDAVClient(private val connection: KeyboardWebDAVConnection) {
       val latest = entries.entries
         .filter { !it.value.isDeleted }
         .sortedWith(
-          compareByDescending<Map.Entry<String, RemoteWebDAVItem>> { it.value.timestamp }
+          compareByDescending<Map.Entry<String, RemoteWebDAVItem>> { if (it.value.isPinned) 1 else 0 }
+            .thenByDescending { if (it.value.isPinned) it.value.pinnedOrder else 0L }
+            .thenByDescending { it.value.timestamp }
             .thenBy { it.key }
         )
 
@@ -205,7 +213,8 @@ class KeyboardWebDAVClient(private val connection: KeyboardWebDAVConnection) {
                 text = "",
                 image = inlineImage,
                 blobHash = item.contentBlobHash,
-                timestamp = item.timestamp.toDouble()
+                timestamp = item.timestamp.toDouble(),
+                isPinned = item.isPinned
               )
             )
           }
@@ -226,23 +235,44 @@ class KeyboardWebDAVClient(private val connection: KeyboardWebDAVConnection) {
           val data = readBlob(kind = "content", hash = item.contentBlobHash, maxBytes = KeyboardLimits.TEXT_LIMIT * 3)
           text = data?.toString(Charsets.UTF_8) ?: ""
         }
+        val previewSnippet = (item.preview?.trim()?.takeIf { it.isNotEmpty() }
+          ?: text.take(160).trim().takeIf { it.isNotEmpty() })?.take(160)
         if (text.length > KeyboardLimits.TEXT_LIMIT) text = ""
+        val normalizedText = text.trim()
         if (html != null || htmlHash != null) {
+          if (normalizedText.isNotEmpty() && !seenText.add(normalizedText)) {
+            continue
+          }
           items.add(
             KeyboardClipboardItem(
               kind = KeyboardItemKind.RICH_TEXT,
               text = text,
+              preview = if (normalizedText.isEmpty()) previewSnippet else null,
               html = html,
               blobHash = htmlHash,
-              timestamp = item.timestamp.toDouble()
+              contentBlobHash = if (normalizedText.isEmpty()) item.contentBlobHash else null,
+              timestamp = item.timestamp.toDouble(),
+              isPinned = item.isPinned
             )
           )
-        } else if (text.trim().isNotEmpty() && seenText.add(text)) {
+        } else if (normalizedText.isNotEmpty() && seenText.add(normalizedText)) {
           items.add(
             KeyboardClipboardItem(
               kind = KeyboardItemKind.TEXT,
               text = text,
-              timestamp = item.timestamp.toDouble()
+              timestamp = item.timestamp.toDouble(),
+              isPinned = item.isPinned
+            )
+          )
+        } else if (normalizedText.isEmpty() && !item.contentBlobHash.isNullOrEmpty() && seenText.add("blob:${item.contentBlobHash}")) {
+          items.add(
+            KeyboardClipboardItem(
+              kind = KeyboardItemKind.TEXT,
+              text = "",
+              preview = previewSnippet,
+              contentBlobHash = item.contentBlobHash,
+              timestamp = item.timestamp.toDouble(),
+              isPinned = item.isPinned
             )
           )
         }
@@ -271,6 +301,12 @@ class KeyboardWebDAVClient(private val connection: KeyboardWebDAVConnection) {
     val kind = if (item.kind == KeyboardItemKind.IMAGE) "image" else "html"
     readBlob(kind = kind, hash = hash, maxBytes = limit)
       ?: throw KeyboardWebDAVException.AssetTooLarge()
+  }
+
+  suspend fun fetchContentText(hash: String): String = withContext(Dispatchers.IO) {
+    val data = readBlob(kind = "content", hash = hash, maxBytes = KeyboardLimits.LONG_TEXT_LIMIT)
+      ?: throw KeyboardWebDAVException.AssetTooLarge()
+    data.toString(Charsets.UTF_8)
   }
 
   private suspend fun readBlob(kind: String, hash: String, maxBytes: Int): ByteArray? {
