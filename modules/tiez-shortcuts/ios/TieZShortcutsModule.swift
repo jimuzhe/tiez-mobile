@@ -28,6 +28,11 @@ public final class TieZShortcutsModule: Module {
       }
     }
 
+    /// What the Shortcuts action uploaded since the last call, as JSON; clears the log.
+    AsyncFunction("takeUploads") { () -> String in
+      ShortcutUploadLog.take()
+    }
+
     /// The settings page's "测试连接": connect and disconnect with the settings being edited.
     AsyncFunction("check") { (configJSON: String) async throws in
       let config = try JSONDecoder().decode(MqttRelayConfig.self, from: Data(configJSON.utf8))

@@ -20,8 +20,15 @@ struct UploadToComputerIntent: AppIntent {
 
   func perform() async throws -> some IntentResult {
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw MQTTError.emptyText }
-    guard let config = try MqttRelayConfig.read() else { throw MQTTError.incompleteConfig }
-    try await MiniMQTT.publish([try MqttMessage.payload(text, e2eKey: config.e2eKey)], config: config)
+    // Both outcomes go into the app's records, where a failed one can be retried.
+    do {
+      guard let config = try MqttRelayConfig.read() else { throw MQTTError.incompleteConfig }
+      try await MiniMQTT.publish([try MqttMessage.payload(text, e2eKey: config.e2eKey)], config: config)
+    } catch {
+      ShortcutUploadLog.append(text, sent: false)
+      throw error
+    }
+    ShortcutUploadLog.append(text, sent: true)
     return .result()
   }
 }

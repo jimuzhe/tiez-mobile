@@ -53,7 +53,8 @@ import {
   type WebDavPaths,
 } from './webdavClient';
 import { publishBatchToMqtt, publishToMqtt, testMqttConnection as testMqttOverWebSocket } from './mqtt_client';
-import { checkNative, nativeMqttAvailable, publishNative, syncShortcutRelay } from './shortcutRelay';
+import { checkNative, nativeMqttAvailable, publishNative, syncShortcutRelay, takeShortcutUploads } from './shortcutRelay';
+import { buildRecordEdit, type RecordEdit } from './recordEdit';
 
 export { setE2eMismatchListener, testWebDavConnection };
 
@@ -102,12 +103,16 @@ export type SyncedEntry = {
   pinned_order?: number;
   /** Copied with formatting on the desktop (content_type is reported as text). */
   is_rich_text?: boolean;
+  /** Identifies the record on every device (content type + content hash). */
+  sync_key?: string;
 };
 
 export type LocalClipboardEntry = {
   id: string;
   content: string;
   createdAt: number;
+  /** Result of the last upload. Entries saved before this field existed were all sent. */
+  status?: 'sent' | 'failed';
 };
 
 type CloudSyncItem = {
@@ -125,6 +130,8 @@ type CloudSyncItem = {
   tags: string[];
   use_count: number;
   pinned_order: number;
+  /** When the desktop last edited the tags (0 or missing: unknown). */
+  tags_updated_at?: number;
 };
 
 type WebDavDeviceSnapshot = {
@@ -486,6 +493,7 @@ function normalizeCloudItem(item: Partial<CloudSyncItem> & Pick<CloudSyncItem, '
     tags: item.tags ?? [],
     use_count: item.use_count ?? 0,
     pinned_order: item.pinned_order ?? 0,
+    ...(item.tags_updated_at ? { tags_updated_at: item.tags_updated_at } : {}),
   };
 }
 
@@ -504,6 +512,7 @@ function toSyncedEntry(item: CloudSyncItem, index: number): SyncedEntry {
     use_count: item.use_count,
     pinned_order: item.pinned_order,
     is_rich_text: isRichText,
+    sync_key: syncKeyForItem(item) ?? undefined,
   };
 }
 
@@ -1147,14 +1156,17 @@ async function syncEntriesToWebDavIncrementally(
   settings: MobileSyncSettings,
 ) {
   if (!entries.length || !isWebDavConfigured(settings)) return;
+  return pushOwnCloudItems(entries.map((entry) => localEntryToCloudItem(entry)), settings);
+}
 
+/** Adds items to this phone's WebDAV snapshot and publishes them as a new ops batch. */
+async function pushOwnCloudItems(incomingLocalItems: CloudSyncItem[], settings: MobileSyncSettings) {
   return enqueueWebDavPush(async () => {
     const spaceKey = getWebDavSyncSpaceKey(settings);
     const deviceId = await getMobileWebDavDeviceId();
     const paths = await ensureWebDavDirectories(settings, spaceKey);
     const syncHead = await resolveWebDavSyncHead(settings, paths, spaceKey);
     const existingLocalItems = await loadWebDavLocalItems(settings);
-    const incomingLocalItems = entries.map((entry) => localEntryToCloudItem(entry));
     const nextLocalItems = mergeCloudItems(existingLocalItems, incomingLocalItems, MAX_LOCAL_SYNC_ITEMS);
     const { deltas, nextIndex, collapsedItems } = await collectLocalIncrementalItems(nextLocalItems, settings);
 
@@ -1181,6 +1193,56 @@ async function syncEntriesToWebDavIncrementally(
     await uploadWebDavSyncHead(settings, paths.headPath, syncHead);
     await deleteOlderOwnOps(settings, paths.opsPath, deviceId, nextSeq).catch(() => {});
   });
+}
+
+export type { RecordEdit };
+
+/**
+ * Deletes, pins or unpins a record that came from WebDAV, for every device
+ * (see buildRecordEdit). A delete removes the record on the desktop too,
+ * pinned and tagged ones included.
+ */
+export async function editWebDavRecord(settings: MobileSyncSettings, syncKey: string, edit: RecordEdit) {
+  if (!isWebDavConfigured(settings)) throw new Error(t("还没有配置 WebDAV"));
+  const cached = await loadMergedCachedCloudItems(settings);
+  const target = cached.find((item) => item.deleted_at <= 0 && syncKeyForItem(item) === syncKey);
+  if (!target) throw new Error(t("这条记录已经不在了，请下拉刷新"));
+
+  const pinnedOrders = cached.filter((item) => item.deleted_at <= 0 && item.is_pinned).map((item) => item.pinned_order);
+  const { wire, local } = buildRecordEdit({ ...target, content_hash: resolvedContentHash(target) }, pinnedOrders, edit, nowMs());
+
+  await pushOwnCloudItems([wire], settings);
+
+  const next = mergeCloudItems(cached, [local], MAX_REMOTE_SYNC_ITEMS);
+  await saveWebDavPulledItems(next, settings).catch(() => {});
+  const keyboardEnabled = await isKeyboardClipboardEnabled().catch(() => false);
+  if (keyboardEnabled) {
+    const refresh = startKeyboardClipboardRefresh();
+    const keyboardItems = await buildKeyboardClipboardItems(next);
+    await publishKeyboardClipboard(
+      refresh,
+      () => keyboardItems,
+      async () => sameKeyboardClipboardSource(settings, await loadMobileSyncSettings()),
+    ).catch(() => {});
+  }
+  return visibleEntries(next);
+}
+
+function visibleEntries(items: CloudSyncItem[]): SyncedEntry[] {
+  return dedupeEntries(
+    items
+      .filter((item) => isVisibleCloudItem(item))
+      .map((item, index) => toSyncedEntry(item, index)),
+  ).sort((left, right) => right.timestamp - left.timestamp);
+}
+
+/** Removes a text from this phone's upload history (it was never on WebDAV, or is shown as such). */
+export async function removeFromPushHistory(content: string) {
+  const trimmed = content.trim();
+  const existing = await loadPushClipboardHistory();
+  const next = existing.filter((entry) => entry.content !== trimmed);
+  if (next.length !== existing.length) await savePushClipboardHistory(next);
+  return next;
 }
 
 async function pullRemoteWebDavOpsFromHead(
@@ -1514,20 +1576,32 @@ export async function savePushClipboardHistory(entries: LocalClipboardEntry[]) {
   await AsyncStorage.setItem(STORAGE_KEYS.pushHistory, JSON.stringify(entries.slice(0, 20)));
 }
 
-export async function addClipboardSnapshotToHistory(content: string) {
-  const trimmed = content.trim();
-  if (!trimmed) return loadPushClipboardHistory();
+export async function addClipboardSnapshotToHistory(content: string, status: 'sent' | 'failed' = 'sent') {
+  return mergeIntoPushHistory([{ content, createdAt: Date.now(), status }]);
+}
 
+/** The latest attempt for a text replaces earlier ones; newest first, at most 20. */
+async function mergeIntoPushHistory(items: Array<Omit<LocalClipboardEntry, 'id'>>) {
   const existing = await loadPushClipboardHistory();
-  const deduped = existing.filter((entry) => entry.content !== trimmed);
-  const nextEntry: LocalClipboardEntry = {
-    id: `local-${Date.now()}`,
-    content: trimmed,
-    createdAt: Date.now(),
-  };
-  const next = [nextEntry, ...deduped].slice(0, 20);
+  let next = existing;
+  for (const item of items) {
+    const content = item.content.trim();
+    if (!content) continue;
+    next = [
+      { id: `local-${item.createdAt}-${next.length}`, content, createdAt: item.createdAt, status: item.status },
+      ...next.filter((entry) => entry.content !== content),
+    ];
+  }
+  if (next === existing) return existing;
+  next = next.sort((a, b) => b.createdAt - a.createdAt).slice(0, 20);
   await savePushClipboardHistory(next);
   return next;
+}
+
+/** Moves what the Shortcuts action uploaded into this phone's upload history. */
+export async function importShortcutUploads() {
+  const uploads = await takeShortcutUploads();
+  if (uploads.length) await mergeIntoPushHistory(uploads);
 }
 
 export function isWebDavConfigured(settings: MobileSyncSettings) {
@@ -1769,11 +1843,7 @@ export async function loadCachedWebDavEntries(settings: MobileSyncSettings): Pro
   if (!isWebDavConfigured(settings)) return [];
   const cachedItems = await loadMergedCachedCloudItems(settings);
   if (cachedItems.length === 0) return [];
-  return dedupeEntries(
-    cachedItems
-      .filter((item) => isVisibleCloudItem(item))
-      .map((item, index) => toSyncedEntry(item, index)),
-  ).sort((left, right) => right.timestamp - left.timestamp);
+  return visibleEntries(cachedItems);
 }
 
 /**
@@ -1845,11 +1915,7 @@ export async function fetchWebDavEntries(settings: MobileSyncSettings): Promise<
     ).catch(() => {});
   }
 
-  return dedupeEntries(
-    pulledItems
-      .filter((item) => isVisibleCloudItem(item))
-      .map((item, index) => toSyncedEntry(item, index)),
-  ).sort((left, right) => right.timestamp - left.timestamp);
+  return visibleEntries(pulledItems);
 }
 
 export async function syncClipboardTextToPc(content: string, timeoutMs = LAN_PUSH_TIMEOUT_MS) {

@@ -12,6 +12,7 @@ const sources = [
   ['../modules/tiez-shortcuts/ios', 'MqttSeal.swift'],
   ['../modules/tiez-shortcuts/ios', 'MiniMQTT.swift'],
   ['../modules/tiez-shortcuts/ios', 'ShortcutStrings.swift'],
+  ['../modules/tiez-shortcuts/ios', 'ShortcutUploadLog.swift'],
 ];
 const resources = ['Localizable.strings', 'AppShortcuts.strings'];
 

@@ -14,6 +14,7 @@ type ShortcutsModule = {
   hasRelay(): Promise<boolean>;
   publish(configJSON: string, texts: string[]): Promise<void>;
   check(configJSON: string): Promise<void>;
+  takeUploads(): Promise<string>;
 };
 
 const shortcuts = Platform.OS === 'ios'
@@ -81,4 +82,17 @@ export async function publishNative(settings: MobileSyncSettings, texts: string[
 export async function checkNative(settings: MobileSyncSettings) {
   const { module, json } = nativeConfig({ ...settings, mqttTopic: settings.mqttTopic.trim() || 'tiez' });
   await callNative(() => module.check(json));
+}
+
+export type ShortcutUpload = { content: string; createdAt: number; status: 'sent' | 'failed' };
+
+/** What the Shortcuts action uploaded since the last call (oldest first). Clears the native log. */
+export async function takeShortcutUploads(): Promise<ShortcutUpload[]> {
+  if (!shortcuts) return [];
+  const parsed: unknown = JSON.parse(await shortcuts.takeUploads());
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter((item): item is ShortcutUpload =>
+    typeof item?.content === 'string'
+    && typeof item?.createdAt === 'number'
+    && (item?.status === 'sent' || item?.status === 'failed'));
 }

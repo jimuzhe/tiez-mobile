@@ -18,7 +18,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
 import { DISABLED_OPACITY, FontSize, monospace, Radius } from '../theme/tokens';
 import { formatRelativeTime } from '../lib/sync';
-import { isImageUri, RECORD_FILTERS, sourceLabel, uniqueTags } from '../lib/records';
+import { isImageUri, RECORD_FILTERS, sourceLabel, uniqueTags, uploadLabel } from '../lib/records';
 import { copyRecordContent, RecordActionError, saveRecordImage } from '../lib/recordActions';
 import { emitToast } from '../components/Toast';
 import { showAlert } from '../components/AppDialog';
@@ -99,6 +99,9 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
       <Text style={[styles.meta, { color: colors.mutedText }]}>
         {kindLabel} · {sourceLabel(record.source_app)} · {formatRelativeTime(record.timestamp)}
         {record.is_pinned ? t(" · 已固定") : ''}
+        {record.isLocal ? (
+          <Text style={record.upload === 'failed' ? { color: colors.danger } : undefined}>{uploadLabel(record)}</Text>
+        ) : null}
       </Text>
 
       <ScrollView

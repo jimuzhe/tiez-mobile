@@ -1,5 +1,6 @@
 import { observeLanguage } from './src/i18n/language';
 import { useEffect } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
 import { AppDialogHost } from './src/components/AppDialog';
@@ -23,13 +24,15 @@ export default function App() {
   }, []);
 
   return (
-    <ThemeProvider>
-      <HapticProvider>
-        <SafeAreaProvider>
-          <AppNavigator />
-          <AppDialogHost />
-        </SafeAreaProvider>
-      </HapticProvider>
-    </ThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider>
+        <HapticProvider>
+          <SafeAreaProvider>
+            <AppNavigator />
+            <AppDialogHost />
+          </SafeAreaProvider>
+        </HapticProvider>
+      </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }

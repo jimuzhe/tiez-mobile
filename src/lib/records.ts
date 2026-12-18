@@ -18,6 +18,8 @@ export type HomeRecord = SyncedEntry & {
   kind: RecordKind;
   /** Kept only on this phone (not read back from WebDAV). */
   isLocal: boolean;
+  /** For records uploaded from this phone: whether the last upload went through. */
+  upload?: 'sent' | 'failed';
 };
 
 const LINK_PATTERN = /^(https?:\/\/|www\.)\S+$/i;
@@ -94,7 +96,7 @@ export function localEntryToHomeRecord(entry: LocalClipboardEntry): HomeRecord {
     preview: content.slice(0, 160),
     tags: [],
   };
-  return { ...synced, kind: recordKindOf(synced), isLocal: true };
+  return { ...synced, kind: recordKindOf(synced), isLocal: true, upload: entry.status ?? 'sent' };
 }
 
 /**
@@ -108,6 +110,12 @@ export function mergeRecords(remote: SyncedEntry[], local: LocalClipboardEntry[]
     .filter((entry) => entry.content.trim() && !known.has(entry.content.trim()))
     .map(localEntryToHomeRecord);
   return [...remoteRecords, ...localRecords].sort((a, b) => b.timestamp - a.timestamp);
+}
+
+/** " · 已上传" / " · 上传失败" for records uploaded from this phone. */
+export function uploadLabel(record: HomeRecord) {
+  if (!record.isLocal) return '';
+  return record.upload === 'failed' ? t(" · 上传失败") : t(" · 已上传");
 }
 
 export function matchesQuery(record: HomeRecord, query: string) {

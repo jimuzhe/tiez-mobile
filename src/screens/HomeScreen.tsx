@@ -30,7 +30,7 @@ import SyncStatusLine from '../components/home/SyncStatusLine';
 import TypeFilterMenu from '../components/home/TypeFilterMenu';
 import PasteBar from '../components/home/PasteBar';
 import AddButton, { ADD_BUTTON_SIZE, FLOATING_GAP } from '../components/home/AddButton';
-import RecordRow from '../components/home/RecordRow';
+import RecordRow, { type RowAction } from '../components/home/RecordRow';
 import { copyRecordContent } from '../lib/recordActions';
 import { onToast, Toast, useToast } from '../components/Toast';
 import { showAlert } from '../components/AppDialog';
@@ -99,6 +99,9 @@ function AndroidHomeHeader({
   );
 }
 
+/** How long a deleted WebDAV record can be brought back before the delete is sent. */
+const UNDO_DELETE_MS = 4000;
+
 export default function HomeScreen({ navigation }: Props) {
   const language = useLanguage();
   const { colors } = useTheme();
@@ -153,6 +156,11 @@ export default function HomeScreen({ navigation }: Props) {
   }, [navigation]);
 
   const copyRecord = useCallback(async (record: HomeRecord) => {
+    // A failed upload is retried on tap; copying stays in the detail sheet.
+    if (record.upload === 'failed') {
+      if (!uploading) void uploadTexts([record.content]);
+      return;
+    }
     try {
       // An image that hasn't fully synced can't be copied; show its details.
       if (!(await copyRecordContent(record))) {
@@ -167,7 +175,44 @@ export default function HomeScreen({ navigation }: Props) {
     } catch (error) {
       showAlert(t("复制失败"), error instanceof Error ? error.message : t("复制失败"));
     }
-  }, [openDetail, sync.markSelfClipboardText, toast.show, triggerHaptic]);
+  }, [openDetail, sync.markSelfClipboardText, toast.show, triggerHaptic, uploadTexts, uploading]);
+
+  const onRecordAction = useCallback((record: HomeRecord, action: RowAction) => {
+    triggerHaptic('selection');
+    const fail = (title: string) => (error: unknown) =>
+      showAlert(title, error instanceof Error ? error.message : title);
+
+    if (action === 'retry') {
+      if (!uploading) void uploadTexts([record.content]);
+      return;
+    }
+    if (record.isLocal) {
+      sync.deleteLocal(record).then(() => toast.show(t("已从本机删除"))).catch(fail(t("删除失败")));
+      return;
+    }
+    if (action === 'pin' || action === 'unpin') {
+      sync.editRecord(record, action)
+        .then(() => toast.show(action === 'pin' ? t("已固定") : t("已取消固定")))
+        .catch(fail(action === 'pin' ? t("固定失败") : t("取消固定失败")));
+      return;
+    }
+    // A delete reaches every device. Pinned and tagged records ask first; others can be undone for a moment.
+    if (record.is_pinned || record.tags.some((tag) => tag.trim())) {
+      showAlert(t("删除这条记录？"), t("电脑和其他设备上的这条也会删除，固定和带标签的记录也一样，删除后无法恢复。"), [
+        { text: t("取消"), style: 'cancel' },
+        {
+          text: t("删除"),
+          style: 'destructive',
+          onPress: () => {
+            sync.editRecord(record, 'delete').then(() => toast.show(t("已删除"))).catch(fail(t("删除失败")));
+          },
+        },
+      ]);
+      return;
+    }
+    const undo = sync.scheduleDelete(record, UNDO_DELETE_MS, fail(t("删除失败")));
+    toast.show(t("已删除"), UNDO_DELETE_MS - 400, { label: t("撤销"), onPress: undo });
+  }, [sync.deleteLocal, sync.editRecord, sync.scheduleDelete, toast.show, triggerHaptic, uploadTexts, uploading]);
 
   // Toasts from sheets (e.g. 复制 in the detail sheet) show here.
   useEffect(() => onToast(toast.show), [toast.show]);
@@ -318,8 +363,9 @@ export default function HomeScreen({ navigation }: Props) {
       onPress={copyRecord}
       onLongPress={onLongPress}
       onTagPress={onTagPress}
+      onAction={onRecordAction}
     />
-  ), [copyRecord, onLongPress, onTagPress, tag]);
+  ), [copyRecord, onLongPress, onRecordAction, onTagPress, tag]);
 
   const handleEndReached = useCallback(() => {
     if (hiddenCount > 0) setExtraPages((n) => n + 1);
@@ -384,7 +430,13 @@ export default function HomeScreen({ navigation }: Props) {
         ) : null}
         <AddButton onPress={() => openUpload()} />
       </View>
-      <Toast message={toast.message} anim={toast.anim} bottom={floatBottom + FLOAT_ROW_HEIGHT + 12} />
+      <Toast
+        message={toast.message}
+        anim={toast.anim}
+        bottom={floatBottom + FLOAT_ROW_HEIGHT + 12}
+        action={toast.action}
+        onAction={toast.hide}
+      />
     </>
   );
 }

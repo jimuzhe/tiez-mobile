@@ -7,8 +7,9 @@ import {
   onDeepLinkAction,
   parseDeepLinkAction,
 } from '../src/lib/deepLinkActions.ts';
-import { displayText, filterRecords, isCopyableAsText, isImageUri, mergeRecords, splitPinned, toHomeRecord } from '../src/lib/records.ts';
+import { displayText, filterRecords, isCopyableAsText, isImageUri, mergeRecords, splitPinned, toHomeRecord, uploadLabel } from '../src/lib/records.ts';
 import { shouldShowKeyboardOnboarding } from '../src/lib/onboardingCore.ts';
+import { buildRecordEdit } from '../src/lib/recordEdit.ts';
 
 // 1. Base64 UTF-8 (Chinese / accented credentials & URL-safe decoding)
 const utf8Cred = '用户:密码@é🚀';
@@ -86,6 +87,60 @@ assert.equal(pinned[0].id, 'r1');
 assert.equal(recent.length, 2);
 assert.equal(filterRecords(merged, { filter: 'link', query: '', tag: null }).length, 1);
 assert.equal(filterRecords(merged, { filter: 'all', query: '', tag: 'work' }).length, 1);
+
+// Upload state: old entries without status count as sent; WebDAV copies win over failed ones.
+const withStatus = mergeRecords(
+  [{ id: 'r3', content_type: 'text', content: 'already synced', source_app: 'mobile', timestamp: 10, preview: 'already synced', tags: [] }],
+  [
+    { id: 'l3', content: 'legacy', createdAt: 30 },
+    { id: 'l4', content: 'offline', createdAt: 20, status: 'failed' },
+    { id: 'l5', content: 'already synced', createdAt: 15, status: 'failed' },
+  ],
+);
+assert.deepEqual(withStatus.map((r) => [r.content, r.upload ?? null]), [
+  ['legacy', 'sent'],
+  ['offline', 'failed'],
+  ['already synced', null],
+]);
+assert.equal(uploadLabel(withStatus[2]), '');
+
+// Editing WebDAV records: what goes to the desktop vs. what this phone keeps.
+const desktopImage = {
+  content_type: 'image', content: 'file:///cache/blob.png', content_hash: 42, deleted_at: 0,
+  content_blob_hash: 'abc', html_content: null, html_blob_hash: null, source_app: 'Chrome',
+  timestamp: 100, preview: '图片', is_pinned: false, tags: ['work'], use_count: 3, pinned_order: 0,
+};
+const pin = buildRecordEdit(desktopImage, [2, 7], 'pin', 5000);
+assert.equal(pin.wire.content, '', 'blob content travels as its hash');
+assert.equal(pin.wire.content_blob_hash, 'abc');
+assert.equal(pin.wire.preview, '', 'placeholder image preview is not sent');
+assert.equal(pin.wire.tags_updated_at, 1, 'tags never beat a newer desktop tag edit');
+assert.deepEqual(pin.wire.tags, ['work']);
+assert.equal(pin.wire.source_app, 'Chrome');
+assert.equal(pin.wire.content_hash, 42);
+assert.equal(pin.wire.is_pinned, true);
+assert.equal(pin.wire.pinned_order, 8);
+assert.equal(pin.wire.timestamp, 5000);
+assert.equal(pin.local.content, 'file:///cache/blob.png', 'cache keeps the thumbnail');
+assert.equal(pin.local.preview, '图片');
+
+const desktopText = { ...desktopImage, content_type: 'text', content: 'hello', content_blob_hash: null, preview: 'hello', is_pinned: true, pinned_order: 3, tags_updated_at: 900 };
+const unpin = buildRecordEdit(desktopText, [3], 'unpin', 6000);
+assert.equal(unpin.wire.content, 'hello');
+assert.equal(unpin.wire.preview, 'hello');
+assert.equal(unpin.wire.is_pinned, false);
+assert.equal(unpin.wire.pinned_order, 0);
+assert.equal(unpin.wire.tags_updated_at, 900);
+
+const del = buildRecordEdit(desktopText, [], 'delete', 7000);
+assert.equal(del.wire, del.local);
+assert.equal(del.wire.deleted_at, 7000);
+assert.equal(del.wire.content, '');
+assert.equal(del.wire.content_hash, 42, 'tombstone matches by hash');
+assert.deepEqual(del.wire.tags, []);
+assert.equal(del.wire.is_pinned, false);
+assert.equal('tags_updated_at' in del.wire, false);
+assert.notEqual(uploadLabel(withStatus[0]), uploadLabel(withStatus[1]));
 
 const emptyRich = toHomeRecord({
   id: 'r-rich-empty',
