@@ -11,6 +11,7 @@ import EncryptionSettings from './EncryptionSettings';
 import AboutSettings from './AboutSettings';
 import PrivacySettings from './PrivacySettings';
 import KeyboardGuide from './KeyboardGuide';
+import SmsRulesSettings from './SmsRulesSettings';
 
 export type SettingsStackParamList = {
   SettingsHome: undefined;
@@ -19,6 +20,7 @@ export type SettingsStackParamList = {
   AboutSettings: undefined;
   KeyboardGuide: undefined;
   Privacy: undefined;
+  SmsRules: undefined;
 };
 
 const Stack = createNativeStackNavigator<SettingsStackParamList>();
@@ -59,6 +61,7 @@ export default function SettingsStack() {
         <Stack.Screen name="AboutSettings" component={AboutSettings} options={{ title: t("关于 TieZ") }} />
         <Stack.Screen name="Privacy" component={PrivacySettings} options={{ title: t("隐私政策") }} />
         <Stack.Screen name="KeyboardGuide" component={KeyboardGuide} options={{ title: t("添加键盘引导") }} />
+        <Stack.Screen name="SmsRules" component={SmsRulesSettings} options={{ title: t("识别规则") }} />
       </Stack.Navigator>
     </SettingsProvider>
   );

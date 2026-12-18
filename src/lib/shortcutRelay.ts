@@ -2,12 +2,14 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { t } from '../i18n/core';
 import { mqttEndpoint } from './mqttUrl';
+import { smsRelay } from './smsForwarding';
 import type { MobileSyncSettings } from './sync';
 
 /**
  * iOS talks MQTT natively (modules/tiez-shortcuts): over TCP and TLS as well as
  * WebSocket, and from the "上传到电脑" Shortcuts action, which reads a keychain
- * copy of these settings because it runs without the JS app.
+ * copy of these settings because it runs without the JS app. On Android the SMS
+ * code relay (modules/tiez-sms) keeps the same kind of copy and the same upload log.
  */
 type ShortcutsModule = {
   setRelay(configJSON: string | null): Promise<void>;
@@ -21,10 +23,13 @@ const shortcuts = Platform.OS === 'ios'
   ? requireOptionalNativeModule<ShortcutsModule>('TieZShortcuts')
   : null;
 
+/** Whichever native module runs without the app and needs its own copy of the settings. */
+const relay: Pick<ShortcutsModule, 'setRelay' | 'hasRelay' | 'takeUploads'> | null = shortcuts ?? smsRelay;
+
 /** mqtt:// and mqtts:// need the native client; mqtt.js in React Native only has WebSocket. */
 export const nativeMqttAvailable = shortcuts !== null;
 
-/** Field names match MqttRelayConfig.swift. Null when the settings can't reach a broker. */
+/** Field names match MqttRelayConfig.swift and RelayConfig.kt. Null when the settings can't reach a broker. */
 export function relayConfigFrom(settings: MobileSyncSettings) {
   const { protocol, host, port, path } = mqttEndpoint(settings);
   const portNumber = Number(port);
@@ -46,15 +51,16 @@ export function relayConfigFrom(settings: MobileSyncSettings) {
   };
 }
 
-/** Keeps the shortcut's copy current; called after every save and once at launch. */
+/** Keeps the native copy current; called after every save and once at launch. */
 export async function syncShortcutRelay(settings: MobileSyncSettings) {
-  if (!shortcuts) return;
+  if (!relay) return;
   const config = relayConfigFrom(settings);
-  await shortcuts.setRelay(config ? JSON.stringify(config) : null);
+  await relay.setRelay(config ? JSON.stringify(config) : null);
 }
 
+/** iOS: the shortcut can upload. Android: SMS codes have somewhere to go. */
 export async function isShortcutReady() {
-  return shortcuts ? shortcuts.hasRelay() : false;
+  return relay ? relay.hasRelay() : false;
 }
 
 // Expo wraps native errors as "Calling the 'publish' function has failed → Caused by: <reason>".
@@ -86,10 +92,10 @@ export async function checkNative(settings: MobileSyncSettings) {
 
 export type ShortcutUpload = { content: string; createdAt: number; status: 'sent' | 'failed' };
 
-/** What the Shortcuts action uploaded since the last call (oldest first). Clears the native log. */
+/** What the Shortcuts action (iOS) or the SMS relay (Android) uploaded since the last call, oldest first. Clears the native log. */
 export async function takeShortcutUploads(): Promise<ShortcutUpload[]> {
-  if (!shortcuts) return [];
-  const parsed: unknown = JSON.parse(await shortcuts.takeUploads());
+  if (!relay) return [];
+  const parsed: unknown = JSON.parse(await relay.takeUploads());
   if (!Array.isArray(parsed)) return [];
   return parsed.filter((item): item is ShortcutUpload =>
     typeof item?.content === 'string'

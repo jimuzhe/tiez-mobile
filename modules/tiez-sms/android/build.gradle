@@ -1,0 +1,33 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.jimuzhe.tiez'
+version = '1.0.0'
+
+expoModule {
+  canBePublished false
+}
+
+android {
+  namespace "com.jimuzhe.tiez.sms"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+  // android.util.Log is a stub in JVM tests; let it do nothing instead of throwing.
+  testOptions {
+    unitTests.returnDefaultValues = true
+  }
+}
+
+dependencies {
+  implementation "androidx.core:core-ktx:1.13.1"
+  implementation "androidx.work:work-runtime-ktx:2.9.1"
+  // Same version React Native ships, for the WebSocket transport.
+  implementation "com.squareup.okhttp3:okhttp:4.9.2"
+  testImplementation "junit:junit:4.13.2"
+  // Android ships org.json; plain JVM tests need a real copy.
+  testImplementation "org.json:json:20231013"
+}

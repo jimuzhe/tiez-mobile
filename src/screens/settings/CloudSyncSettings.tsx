@@ -16,6 +16,8 @@ import {
   type MqttProtocol,
 } from '../../lib/sync';
 import { isShortcutReady, nativeMqttAvailable } from '../../lib/shortcutRelay';
+import { smsForwardingAvailable } from '../../lib/smsForwarding';
+import SmsForwardingGroup from './SmsForwardingGroup';
 import { useSettings, type ConfigScanKind } from './SettingsModel';
 import { Field, FormBlock, Group, Note, PrimaryButton, SecondaryButton, SettingsPage } from './ui';
 
@@ -260,20 +262,21 @@ export default function CloudSyncSettings() {
               <Note tone="warning">{t("当前使用未加密 HTTP，公网环境建议改为 HTTPS。")}</Note>
             ) : null}
             <View style={styles.buttonRow}>
-              <View style={styles.flex1}>
+              <View>
                 <SecondaryButton
                   icon="wifi"
                   label={testingWebDav ? t("测试中…") : t("测试连接")}
                   onPress={() => void runTestWebDav()}
                 />
               </View>
-              <View style={styles.flex2}>
+              <View style={styles.flex1}>
                 <PrimaryButton label={s.isSaving ? t("保存中…") : t("保存")} busy={s.isSaving} onPress={() => void saveWebDav()} />
               </View>
             </View>
           </FormBlock>
         </Group>
       ) : (
+        <>
         <Group footer={t("可选。上传方式选 MQTT 时，电脑收到得更快。")}>
           <FormBlock>
             <SecondaryButton icon="camera" label={t("扫码导入电脑配置")} onPress={openScanner} />
@@ -394,14 +397,14 @@ export default function CloudSyncSettings() {
             ) : null}
 
             <View style={styles.buttonRow}>
-              <View style={styles.flex1}>
+              <View>
                 <SecondaryButton
                   icon="wifi"
                   label={testingMqtt ? t("测试中…") : t("测试连接")}
                   onPress={() => void runTestMqtt()}
                 />
               </View>
-              <View style={styles.flex2}>
+              <View style={styles.flex1}>
                 <PrimaryButton label={s.isSaving ? t("保存中…") : t("保存")} busy={s.isSaving} onPress={() => void saveMqtt()} />
               </View>
             </View>
@@ -414,6 +417,8 @@ export default function CloudSyncSettings() {
             ) : null}
           </FormBlock>
         </Group>
+        {smsForwardingAvailable ? <SmsForwardingGroup mqttReady={mqttReady} /> : null}
+        </>
       )}
 
       <Modal

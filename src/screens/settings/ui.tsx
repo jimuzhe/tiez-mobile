@@ -147,7 +147,7 @@ export function SecondaryButton({ label, icon, onPress }: { label: string; icon?
       style={({ pressed }) => [styles.secondary, { backgroundColor: colors.fill }, pressed && styles.pressed]}
     >
       {icon ? <Feather name={icon} size={16} color={colors.text} /> : null}
-      <Text style={[styles.secondaryText, { color: colors.text }]}>{label}</Text>
+      <Text style={[styles.secondaryText, { color: colors.text }]} numberOfLines={1}>{label}</Text>
     </Pressable>
   );
 }
@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
   input: { borderRadius: Radius.list, paddingHorizontal: 12, paddingVertical: 11, fontSize: 15 },
   primary: { height: 46, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
   primaryText: { fontSize: FontSize.body, fontWeight: '600' },
-  secondary: { height: 44, borderRadius: Radius.pill, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
+  secondary: { height: 44, paddingHorizontal: 18, borderRadius: Radius.pill, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   secondaryText: { fontSize: 15, fontWeight: '500' },
   pressed: { transform: [{ scale: 0.98 }] },
   note: { fontSize: 12, lineHeight: 18 },

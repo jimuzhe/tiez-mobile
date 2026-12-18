@@ -1,0 +1,25 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.RECEIVE_SMS" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+  <application>
+    <!--
+      Off until the user turns on 短信验证码转发 (TieZSmsRelayModule.setForwarding).
+      Only the system may send it (BROADCAST_SMS). The OppoSpeechAssist action is what
+      OPPO/vivo systems send instead of, or as well as, SMS_RECEIVED; the receiver drops
+      the duplicate. That action list follows SmsForwarder (BSD-2-Clause, see NOTICE.md).
+    -->
+    <receiver
+      android:name="com.jimuzhe.tiez.sms.SmsCodeReceiver"
+      android:enabled="false"
+      android:exported="true"
+      android:permission="android.permission.BROADCAST_SMS">
+      <intent-filter android:priority="999">
+        <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+        <action android:name="android.provider.OppoSpeechAssist.SMS_RECEIVED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>
