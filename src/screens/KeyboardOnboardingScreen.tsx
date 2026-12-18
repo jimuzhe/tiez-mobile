@@ -110,7 +110,7 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
     }
     if (IS_ANDROID) {
       openAndroidKeyboardSettings().catch(() => {
-        showAlert(t("无法打开系统设置"), t("请手动前往系统「语言与输入法」勾选「TieZ 剪贴板」。"));
+        showAlert(t("无法打开系统设置"), t("请手动前往系统「语言与输入法」开启「TieZ 剪贴板」。"));
       });
     } else {
       void Linking.openSettings();
@@ -221,7 +221,7 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
                   value={testValue}
                   onChangeText={setTestValue}
                   onFocus={() => void refreshAndroidStatus()}
-                  placeholder={t("点这里试试粘贴…")}
+                  placeholder={t("试贴一条记录…")}
                   placeholderTextColor={colors.mutedText}
                   multiline
                   style={[styles.testInput, { color: colors.text, backgroundColor: colors.fill }]}
@@ -245,7 +245,7 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
               {tryReady ? (
                 <View style={styles.readyRow}>
                   <Feather name="check-circle" size={16} color={colors.success} />
-                  <Text style={[styles.readyText, { color: colors.success }]}>{t("已就绪，可以开始使用了")}</Text>
+                  <Text style={[styles.readyText, { color: colors.success }]}>{t("试贴成功")}</Text>
                 </View>
               ) : null}
 
@@ -315,7 +315,7 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
             ]}
           >
             <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>
-              {tryReady ? t("完成，开始使用") : t("开始使用")}
+              {t("完成")}
             </Text>
           </Pressable>
         )}

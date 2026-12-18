@@ -136,7 +136,7 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
 
     if (IS_ANDROID) {
       openAndroidKeyboardSettings().catch(() => {
-        showAlert(t("无法打开系统设置"), t("请手动前往系统「语言与输入法」勾选「TieZ 剪贴板」。"));
+        showAlert(t("无法打开系统设置"), t("请手动前往系统「语言与输入法」开启「TieZ 剪贴板」。"));
       });
     } else {
       void Linking.openSettings();
@@ -167,7 +167,7 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
         <Text style={[styles.body, { color: colors.secondaryText }]}>
           {IS_ANDROID
             ? t("在系统输入法列表中勾选「TieZ 剪贴板」。")
-            : t("点「键盘」打开「剪贴板」，与键盘共享最近记录。「允许完全访问」可选，用于在线拉取、复制图片或富文本等功能。")}
+            : t("点「键盘」打开「剪贴板」，与键盘共享最近记录。「允许完全访问」可选，仅在线拉取、复制图片或富文本等功能需要。")}
         </Text>
 
         {!step1Done ? <KeyboardEnablePreview surface="background" /> : null}
@@ -208,7 +208,7 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
             value={testValue}
             onChangeText={setTestValue}
             onFocus={refreshStatus}
-            placeholder={t("点这里试贴一条内容…")}
+            placeholder={t("试贴一条记录…")}
             placeholderTextColor={colors.mutedText}
             multiline
             style={[

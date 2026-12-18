@@ -84,7 +84,7 @@ async function acquireClient(settings: MobileSyncSettings): Promise<{ client: Mq
       if (settled) return;
       settled = true;
       client.end(true);
-      reject(new Error(t("MQTT 连接超时 ({0})", url)));
+      reject(new Error(t("MQTT 连接超时（{0}）", url)));
     }, MQTT_PUBLISH_TIMEOUT_MS);
 
     const onError = (err: Error) => {
@@ -94,7 +94,7 @@ async function acquireClient(settings: MobileSyncSettings): Promise<{ client: Mq
       const msg = formatMqttError(url, err);
       if (__DEV__) console.error('[MQTT] Error:', msg);
       client.end(true);
-      reject(new Error(t("MQTT 连接失败: {0}", msg)));
+      reject(new Error(t("MQTT 连接失败：{0}", msg)));
     };
 
     client.once('error', onError);
@@ -123,14 +123,14 @@ function publishOne(client: MqttClient, topic: string, payload: string, url: str
     const timeout = setTimeout(() => {
       if (settled) return;
       settled = true;
-      reject(new Error(t("MQTT 推送超时 ({0})", url)));
+      reject(new Error(t("MQTT 上传超时（{0}）", url)));
     }, MQTT_PUBLISH_TIMEOUT_MS);
 
     client.publish(topic, payload, { qos: 1 }, (err) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
-      if (err) reject(new Error(t("MQTT 推送失败: {0}", formatMqttError(url, err))));
+      if (err) reject(new Error(t("MQTT 上传失败：{0}", formatMqttError(url, err))));
       else resolve();
     });
   });
@@ -174,7 +174,7 @@ export async function testMqttConnection(settings: MobileSyncSettings): Promise<
       if (settled) return;
       settled = true;
       client.end(true);
-      reject(new Error(t("连接超时 ({0})", url)));
+      reject(new Error(t("连接超时（{0}）", url)));
     }, 9000);
     client.once('connect', () => {
       if (settled) return;

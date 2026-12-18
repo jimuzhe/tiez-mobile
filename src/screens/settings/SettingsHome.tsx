@@ -153,7 +153,7 @@ export default function SettingsHome({ navigation }: Props) {
       <Group title={t("同步")}>
         <Row icon="cloud" label={t("云端同步")} value={s.cloudSyncSummary} chevron onPress={() => navigation.navigate('CloudSync')} />
         <AppMenu
-          title={t("推送方式")}
+          title={t("上传方式")}
           alignRight
           onSelect={(id) => {
             triggerHaptic('selection');
@@ -164,7 +164,7 @@ export default function SettingsHome({ navigation }: Props) {
             { id: 'mqtt', title: 'MQTT', subtitle: t("更快"), androidIcon: 'zap', state: sync?.pushStrategy === 'mqtt' ? 'on' : 'off' },
           ]}
         >
-          <Row icon="send" label={t("推送方式")} value={sync?.pushStrategy === 'mqtt' ? 'MQTT' : 'WebDAV'} chevron />
+          <Row icon="send" label={t("上传方式")} value={sync?.pushStrategy === 'mqtt' ? 'MQTT' : 'WebDAV'} chevron />
         </AppMenu>
         <Row
           icon="zap"
@@ -193,7 +193,7 @@ export default function SettingsHome({ navigation }: Props) {
 
       {keyboardClipboardAvailable ? (
         <Group title={t("键盘")} footer={Platform.OS === 'ios'
-          ? t("开启历史后，键盘可读取最近记录。配置 WebDAV 后默认与键盘共享连接信息，可关闭「键盘自动拉取」。联网拉取需要在系统设置中允许完全访问。")
+          ? t("开启「键盘自动拉取」后，键盘会用你的 WebDAV 配置联网获取记录，需要在系统设置里允许完全访问。")
           : undefined}>
           <Row
             icon="clipboard"

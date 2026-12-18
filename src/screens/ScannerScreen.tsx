@@ -191,7 +191,7 @@ export default function ScannerScreen() {
     const statusLabel =
       session.linkStatus === 'connecting' ? t("正在连回上次的电脑") :
       session.linkStatus === 'reconnecting' ? t("连接中断，正在重连…") :
-      session.linkStatus === 'expired' ? t("连接已失效，请重新扫码") :
+      session.linkStatus === 'expired' ? t("连接已失效") :
       session.linkStatus === 'offline' ? t("未连接") :
       t("已连接");
 
@@ -203,7 +203,7 @@ export default function ScannerScreen() {
     const emptyTitle =
       session.linkStatus === 'connecting' ? t("正在连回上次的电脑") :
       session.linkStatus === 'reconnecting' ? t("正在重连电脑…") :
-      session.linkStatus === 'expired' ? t("配对已过期") :
+      session.linkStatus === 'expired' ? t("现在还传不了") :
       session.linkStatus === 'offline' ? t("现在还传不了") :
       session.hasLoadedHistory ? t("还没有历史记录") :
       t("正在加载记录");
@@ -211,8 +211,7 @@ export default function ScannerScreen() {
     const emptyDesc =
       session.linkStatus === 'connecting' ? t("连上后就可以继续传文件和文字") :
       session.linkStatus === 'reconnecting' ? t("网络恢复后会自动补齐漏掉的消息") :
-      session.linkStatus === 'expired' ? t("电脑重新打开了「局域网互传」，重新扫码即可继续") :
-      session.linkStatus === 'offline' ? t("电脑端互传可能已关闭，可重试或重新扫码") :
+      session.linkStatus === 'expired' || session.linkStatus === 'offline' ? '' :
       session.hasLoadedHistory ? t("当前没有可显示的历史消息") :
       t("稍等一下，或下拉重试");
 
@@ -249,7 +248,7 @@ export default function ScannerScreen() {
                 {session.linkStatus === 'expired' ? t("连接已失效") : t("连不上这台电脑")}
               </Text>
               <Text style={[styles.bannerText, { color: colors.secondaryText }]}>
-                {session.linkStatus === 'expired' ? t("电脑重启了互传服务，请重新扫码配对") : t("可重试，或重新扫码配对")}
+                {session.linkStatus === 'expired' ? t("电脑重新打开了互传，请重新扫码") : t("可以重试，或重新扫码")}
               </Text>
             </View>
             {session.linkStatus === 'offline' ? (
@@ -318,7 +317,7 @@ export default function ScannerScreen() {
                   />
                 )}
                 <Text style={[styles.emptyHistoryTitle, { color: colors.text }]}>{emptyTitle}</Text>
-                <Text style={[styles.emptyHistoryDesc, { color: colors.secondaryText }]}>{emptyDesc}</Text>
+                {emptyDesc ? <Text style={[styles.emptyHistoryDesc, { color: colors.secondaryText }]}>{emptyDesc}</Text> : null}
               </View>
             </ScrollView>
           )}

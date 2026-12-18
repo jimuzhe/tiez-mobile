@@ -126,7 +126,7 @@ export default function UploadSheet({ navigation, route }: Props) {
             shown disabled. */}
         <View style={[styles.options, { backgroundColor: colors.background }]}>
           <AppMenu
-            title={t("发送方式")}
+            title={t("上传方式")}
             alignRight
             onSelect={(id) => setStrategy(id as PushStrategy)}
             actions={(['webdav', 'mqtt'] as PushStrategy[]).map((key) => {
@@ -141,7 +141,7 @@ export default function UploadSheet({ navigation, route }: Props) {
               };
             })}
           >
-            {optionRow(t("发送方式"), routeLabel, { chevron: true, first: true })}
+            {optionRow(t("上传方式"), routeLabel, { chevron: true, first: true })}
           </AppMenu>
         </View>
         {lanConnected ? (

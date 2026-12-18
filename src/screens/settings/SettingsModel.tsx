@@ -175,8 +175,8 @@ function useSettingsState() {
     showAlert(
       t("清理本地缓存"),
       keyboardClipboardAvailable
-        ? t("会清空手机端的 WebDAV 缓存、本地媒体缓存和键盘历史，并保留同步配置。")
-        : t("会清空手机端已缓存的 WebDAV 拉取记录、增量游标和本地媒体缓存，并保留你的同步配置。"),
+        ? t("会清空手机上缓存的记录、图片和键盘历史，同步配置会保留。")
+        : t("会清空手机上缓存的记录和图片，同步配置会保留。"),
       [
         { text: t("取消"), style: 'cancel' },
         {
@@ -187,7 +187,7 @@ function useSettingsState() {
             try {
               await clearLocalSyncCache();
               await refreshCacheSize();
-              showAlert(t("清理成功"), t("本地同步缓存已清空"));
+              showAlert(t("已清理缓存"));
             } catch (error) {
               showAlert(t("清理失败"), error instanceof Error ? error.message : t("清理缓存失败"));
             }
@@ -268,14 +268,14 @@ function useSettingsState() {
   const openFeedback = useCallback(() => {
     triggerHaptic(5);
     const qqGroup = '1038547261';
-    showAlert(t("意见反馈与交流"), t("欢迎加入我们的 QQ 交流群：\n{0}\n\n你可以在群内反馈问题、提出建议或是获取最新动态。", qqGroup), [
+    showAlert(t("意见反馈与交流"), t("QQ 群号：{0}", qqGroup), [
       { text: t("取消"), style: 'cancel' },
       {
         text: t("复制群号"),
         onPress: async () => {
           await Clipboard.setStringAsync(qqGroup);
           triggerHaptic(2);
-          showAlert(t("已复制"), t("群号已复制到剪贴板，快去 QQ 搜索加入吧！"));
+          showAlert(t("已复制"), t("在 QQ 里搜索这个群号即可加入。"));
         },
       },
       {

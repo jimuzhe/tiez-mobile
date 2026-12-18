@@ -156,7 +156,7 @@ export default function CloudSyncSettings() {
     try {
       await testMqttConnection({ ...sync, ...mqtt });
       triggerHaptic('success');
-      showAlert(t("连接成功"), t("MQTT 服务器握手成功。"));
+      showAlert(t("连接成功"), t("MQTT 服务器连接正常。"));
     } catch (error) {
       triggerHaptic('error');
       showAlert(t("连接失败"), error instanceof Error ? error.message : t("无法连接到 MQTT 服务器"));
@@ -261,7 +261,7 @@ export default function CloudSyncSettings() {
           </FormBlock>
         </Group>
       ) : (
-        <Group footer={t("可选，在「推送方式」选 MQTT 后推送到电脑更快。")}>
+        <Group footer={t("可选。上传方式选 MQTT 时，电脑收到得更快。")}>
           <FormBlock>
             <SecondaryButton icon="camera" label={t("扫码导入电脑配置")} onPress={openScanner} />
             <Field
@@ -303,7 +303,7 @@ export default function CloudSyncSettings() {
               </View>
             </View>
             <Field
-              label={t("推送主题 (Topic)")}
+              label={t("主题（Topic）")}
               value={mqtt.mqttTopic}
               onChangeText={setMqttField('mqttTopic')}
               placeholder="tiez/your-unique-topic"

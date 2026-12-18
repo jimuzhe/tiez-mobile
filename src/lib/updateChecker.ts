@@ -75,28 +75,28 @@ function isAllowedAppStoreUrl(parsedUrl: URL) {
 
 function parseReleaseInfo(payload: unknown): ReleaseInfo {
   if (!payload || typeof payload !== 'object') {
-    throw new Error(t("更新服务器返回了无效数据"));
+    throw new Error(t("更新信息有误，请稍后再试"));
   }
 
   const data = payload as Record<string, unknown>;
   const version = typeof data.version === 'string' ? data.version.trim() : '';
   const downloadUrl = typeof data.url === 'string' ? data.url.trim() : '';
   if (!version || !downloadUrl) {
-    throw new Error(t("更新信息缺少版本号或下载地址"));
+    throw new Error(t("更新信息有误，请稍后再试"));
   }
 
   const parsedUrl = new URL(downloadUrl);
   const expected = getUpdateTarget()?.target;
   const target = typeof data.target === 'string' ? data.target : expected || Platform.OS;
   if (Platform.OS === 'ios' && target !== expected) {
-    throw new Error(t("更新信息与当前 iOS 渠道不匹配"));
+    throw new Error(t("更新信息有误，请稍后再试"));
   }
   if (target === 'ios-app-store') {
     if (!isAllowedAppStoreUrl(parsedUrl)) {
-      throw new Error(t("App Store 更新地址无效"));
+      throw new Error(t("更新信息有误，请稍后再试"));
     }
   } else if (parsedUrl.protocol !== 'https:') {
-    throw new Error(t("更新下载地址不是 HTTPS"));
+    throw new Error(t("更新信息有误，请稍后再试"));
   }
 
   return {
@@ -171,8 +171,8 @@ export async function checkUpdate(manual = false): Promise<boolean> {
     const releaseType = latestRelease.channel === 'beta' ? t("Beta 测试版") : t("正式版");
     const importantText = latestRelease.important ? t("\n\n这是一个重要更新。") : '';
     showAlert(
-      t("🚀 发现{0}", releaseType),
-      t("最新版本：v{0}（当前：v{1}）\n\n更新说明：\n{2}{3}", latestRelease.version, currentVersion, latestRelease.notes || t("暂无更新说明"), importantText),
+      t("有新的{0}", releaseType),
+      t("v{0}（当前 v{1}）\n\n{2}{3}", latestRelease.version, currentVersion, latestRelease.notes || t("暂无更新说明"), importantText),
       [
         { text: t("稍后再说"), style: 'cancel' },
         {

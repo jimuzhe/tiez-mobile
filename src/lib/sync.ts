@@ -1002,7 +1002,7 @@ async function uploadWebDavSyncHead(
     if (verified) mergeWebDavSyncHeads(candidate, verified);
   }
 
-  throw new Error(t("WebDAV 同步索引发生并发覆盖，重试后仍未能确认写入"));
+  throw new Error(t("另一台设备正在同步，稍后再试一次"));
 }
 
 async function uploadWebDavOpsBatch(
@@ -1902,14 +1902,14 @@ export async function pushClipboardBatchToPc(
   if (!mqttOk && !webdavOk) {
     const lanDelivered = await lanPromise;
     if (lanDelivered) return;
-    throw new Error(t("未发现同步配置。推送失败，请先在设置中配置 MQTT 或 WebDAV。"));
+    throw new Error(t("还没有同步配置，请先在「设置 → 云端同步」里填写。"));
   }
 
   if (isStrategyMqtt && !mqttOk) {
-    throw new Error(t("当前选择了 MQTT 策略但尚未配置。请先在设置中填写服务器和主题，或切换回 WebDAV。"));
+    throw new Error(t("上传方式选的是 MQTT，但还没填 MQTT 配置。请在「设置 → 云端同步」填写，或改用 WebDAV。"));
   }
   if (!isStrategyMqtt && !webdavOk) {
-    throw new Error(t("当前选择了 WebDAV 策略但尚未配置。请先在设置中填写 WebDAV 详细信息，或切换到 MQTT。"));
+    throw new Error(t("上传方式选的是 WebDAV，但还没填 WebDAV 配置。请在「设置 → 云端同步」填写，或改用 MQTT。"));
   }
 
   const cloudPromise = isStrategyMqtt

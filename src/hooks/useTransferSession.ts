@@ -549,7 +549,7 @@ export function useTransferSession() {
 
   const uploadFile = useCallback(async (uri: string, name: string, mimeType: string) => {
     if (!connection) {
-      showAlert(t("上传失败"), t("连接信息已失效，请重新扫描电脑端二维码。"));
+      showAlert(t("上传失败"), t("连接已失效，请重新扫码"));
       return;
     }
     setIsUploading(true);
@@ -652,7 +652,7 @@ export function useTransferSession() {
 
   const downloadMessage = useCallback(async (item: TransferMessage) => {
     if (!connection) {
-      showAlert(t("下载失败"), t("连接信息已失效，请重新扫描电脑端二维码。"));
+      showAlert(t("下载失败"), t("连接已失效，请重新扫码"));
       return;
     }
 
@@ -680,7 +680,7 @@ export function useTransferSession() {
     } catch (error) {
       if (error instanceof TransferHttpError && (error.status === 401 || error.status === 403)) {
         setLinkStatus('expired');
-        showAlert(t("连接已失效"), t("电脑重新打开了互传，请重新扫码配对。"));
+        showAlert(t("连接已失效"), t("电脑重新打开了互传，请重新扫码"));
       } else {
         showAlert(t("下载失败"), t("无法拉取文件，请检查局域网连接"));
       }

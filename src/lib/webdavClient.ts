@@ -315,12 +315,12 @@ export async function fetchWebDavBlob(
   if (!response.ok) {
     const text = await response.text().catch(() => '');
     logWebDavDebug('BLOB failed', { url, status: response.status, body: truncateLogText(text) });
-    throw new Error(t("WebDAV blob 读取失败：{0}{1}", response.status, text ? ` ${text}` : ''));
+    throw new Error(t("图片或文件读取失败：{0}{1}", response.status, text ? ` ${text}` : ''));
   }
 
   const buffer = openDownloaded(settings, 'blob', new Uint8Array(await response.arrayBuffer()));
   if (!buffer) {
-    throw new Error(t("WebDAV blob 无法用本机的端到端密钥读取"));
+    throw new Error(t("这条内容用的加密密钥和本机不同，读不出来"));
   }
   logWebDavDebug('BLOB success', { url, status: response.status, bytes: buffer.length });
   return buffer;
