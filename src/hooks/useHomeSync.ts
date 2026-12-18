@@ -1,3 +1,4 @@
+import { t } from '../i18n/core.ts';
 // Data for the records home screen: settings, the phone's clipboard, records
 // pulled from WebDAV, what this phone uploaded, and the sync status.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -166,7 +167,7 @@ export function useHomeSync() {
       return await task;
     } catch (error) {
       if (generation === pullGenerationRef.current) {
-        const message = error instanceof Error ? error.message : '拉取失败';
+        const message = error instanceof Error ? error.message : t("拉取失败");
         setStatus({ state: 'error', message, lastSyncedAt: lastSyncedAtRef.current });
       }
       if (throwOnError) throw error;

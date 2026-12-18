@@ -1,0 +1,18 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "允许 TieZ 使用相机进行扫码、拍照和录像。",
+    "NSMicrophoneUsageDescription": "允许 TieZ 使用麦克风录制视频声音。",
+    "NSPhotoLibraryUsageDescription": "允许 TieZ 访问相册以选择和发送图片。",
+    "NSPhotoLibraryAddUsageDescription": "允许 TieZ 将图片保存到系统相册。",
+    "NSLocalNetworkUsageDescription": "连接同一局域网的电脑互传文字、图片和文件，或访问你配置的本地同步服务器。",
+    "TieZSync": "立即同步",
+    "TieZTransfer": "互传"
+  },
+  "android": {
+    "tiez_shortcut_sync_short": "立即同步",
+    "tiez_shortcut_sync_long": "立即同步",
+    "tiez_shortcut_scanner_short": "互传",
+    "tiez_shortcut_scanner_long": "互传",
+    "tiez_tile": "立即同步"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "QR コードの読み取り、写真や動画の撮影にカメラを使用します。",
+    "NSMicrophoneUsageDescription": "送信する動画の音声を録音します。",
+    "NSPhotoLibraryUsageDescription": "送信する写真や動画を選択します。",
+    "NSPhotoLibraryAddUsageDescription": "TieZ の画像を写真に保存します。",
+    "NSLocalNetworkUsageDescription": "同じネットワークのパソコンとテキストやファイルを転送し、設定したローカル同期サーバーに接続します。",
+    "TieZSync": "今すぐ同期",
+    "TieZTransfer": "転送"
+  },
+  "android": {
+    "tiez_shortcut_sync_short": "今すぐ同期",
+    "tiez_shortcut_sync_long": "今すぐ同期",
+    "tiez_shortcut_scanner_short": "転送",
+    "tiez_shortcut_scanner_long": "転送",
+    "tiez_tile": "今すぐ同期"
+  }
+}

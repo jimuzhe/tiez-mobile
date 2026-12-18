@@ -1,3 +1,5 @@
+import { useLanguage } from '../../i18n/language';
+import { t } from '../../i18n/core.ts';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
@@ -32,8 +34,9 @@ type Props = {
 
 /** 「全部 ▾」: native UIMenu on iOS, bespoke rounded popover menu on Android. */
 export default function TypeFilterMenu({ value, onChange, variant = 'pill' }: Props) {
+  useLanguage();
   const { colors } = useTheme();
-  const label = RECORD_FILTERS.find((f) => f.key === value)?.label ?? '全部';
+  const label = RECORD_FILTERS.find((f) => f.key === value)?.label ?? t("全部");
 
   return (
     <AppMenu
@@ -50,7 +53,7 @@ export default function TypeFilterMenu({ value, onChange, variant = 'pill' }: Pr
       <View
         accessible
         accessibilityRole="button"
-        accessibilityLabel={`类型：${label}`}
+        accessibilityLabel={t("类型：{0}", label)}
         style={
           variant === 'header'
             ? styles.header

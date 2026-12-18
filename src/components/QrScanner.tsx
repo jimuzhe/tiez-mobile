@@ -1,3 +1,5 @@
+import { useLanguage } from '../i18n/language';
+import { t } from '../i18n/core.ts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -34,6 +36,7 @@ type Feedback = { kind: 'working' } | { kind: 'error'; message: string } | null;
  * the frame plus a haptic for success or failure).
  */
 export default function QrScanner({ title, hint, bullets, active, onScan, onClose, bottomInset = 0, footer }: Props) {
+  useLanguage();
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
   const insets = useSafeAreaInsets();
@@ -74,7 +77,7 @@ export default function QrScanner({ title, hint, bullets, active, onScan, onClos
     } catch (error) {
       triggerHaptic('error');
       if (mountedRef.current) {
-        setFeedback({ kind: 'error', message: error instanceof Error ? error.message : '这个二维码无法识别' });
+        setFeedback({ kind: 'error', message: error instanceof Error ? error.message : t("这个二维码无法识别") });
         clearTimer.current = setTimeout(() => {
           if (mountedRef.current) setFeedback(null);
         }, 2500);
@@ -92,7 +95,7 @@ export default function QrScanner({ title, hint, bullets, active, onScan, onClos
       onPress={onClose}
       hitSlop={12}
       accessibilityRole="button"
-      accessibilityLabel="关闭"
+      accessibilityLabel={t("关闭")}
       style={[styles.close, { top: insets.top + 8 }]}
     >
       <Feather name="x" size={22} color="#fff" />
@@ -104,9 +107,9 @@ export default function QrScanner({ title, hint, bullets, active, onScan, onClos
   if (!permission.granted) {
     return (
       <View style={[styles.fill, styles.center, { backgroundColor: colors.background, paddingBottom: bottomInset }]}>
-        <Text style={[styles.permTitle, { color: colors.text }]}>需要使用相机</Text>
+        <Text style={[styles.permTitle, { color: colors.text }]}>{t("需要使用相机")}</Text>
         <Text style={[styles.permBody, { color: colors.secondaryText }]}>
-          {'扫描电脑上的二维码需要相机。\nTieZ 只用相机扫码和拍照发送，不会保存画面。'}
+          {t("扫描电脑上的二维码需要相机。\nTieZ 只用相机扫码和拍照发送，不会保存画面。")}
         </Text>
         <Pressable
           onPress={() => (permission.canAskAgain ? void requestPermission() : void Linking.openSettings())}
@@ -114,12 +117,12 @@ export default function QrScanner({ title, hint, bullets, active, onScan, onClos
           style={({ pressed }) => [styles.permButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
         >
           <Text style={[styles.permButtonText, { color: colors.onAccent }]}>
-            {permission.canAskAgain ? '允许使用相机' : '打开系统设置'}
+            {permission.canAskAgain ? t("允许使用相机") : t("打开系统设置")}
           </Text>
         </Pressable>
         {onClose ? (
           <Pressable onPress={onClose} hitSlop={8} style={styles.permCancel} accessibilityRole="button">
-            <Text style={{ color: colors.secondaryText, fontSize: 15 }}>取消</Text>
+            <Text style={{ color: colors.secondaryText, fontSize: 15 }}>{t("取消")}</Text>
           </Pressable>
         ) : null}
         {footer}
@@ -153,7 +156,7 @@ export default function QrScanner({ title, hint, bullets, active, onScan, onClos
           {feedback?.kind === 'working' ? (
             <View style={styles.status}>
               <ActivityIndicator size="small" color="#fff" />
-              <Text style={styles.statusText}>正在识别…</Text>
+              <Text style={styles.statusText}>{t("正在识别…")}</Text>
             </View>
           ) : feedback?.kind === 'error' ? (
             <View style={styles.status}>

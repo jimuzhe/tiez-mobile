@@ -1,3 +1,4 @@
+import { observeLanguage } from './src/i18n/language';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
@@ -7,6 +8,7 @@ import { HapticProvider } from './src/context/HapticContext';
 import { checkForUpdatesOnLaunch } from './src/lib/updateChecker';
 
 export default function App() {
+  useEffect(observeLanguage, []);
   useEffect(() => {
     const timer = setTimeout(() => {
       void checkForUpdatesOnLaunch();

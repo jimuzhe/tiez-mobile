@@ -39,6 +39,8 @@ module.exports = function withClipboardKeyboard(config) {
     }
     fs.writeFileSync(path.join(directory, 'Info.plist'), plist.build({
       CFBundleDisplayName: '剪贴板',
+      CFBundleDevelopmentRegion: 'en',
+      CFBundleLocalizations: Object.keys(mod.locales),
       CFBundleExecutable: '$(EXECUTABLE_NAME)',
       CFBundleIdentifier: '$(PRODUCT_BUNDLE_IDENTIFIER)',
       CFBundleInfoDictionaryVersion: '6.0',
@@ -53,7 +55,7 @@ module.exports = function withClipboardKeyboard(config) {
         NSExtensionPointIdentifier: 'com.apple.keyboard-service',
         NSExtensionPrincipalClass: '$(PRODUCT_MODULE_NAME).KeyboardViewController',
         NSExtensionAttributes: {
-          IsASCIICapable: true,
+          IsASCIICapable: false,
           PrefersRightToLeft: false,
           PrimaryLanguage: 'zh-Hans',
           RequestsOpenAccess: true,
@@ -87,6 +89,20 @@ module.exports = function withClipboardKeyboard(config) {
     for (const [, file] of sources) {
       const relativePath = `${targetName}/${file}`;
       if (!project.hasFile(relativePath)) project.addSourceFile(relativePath, { target: keyboardID }, sourceGroup);
+    }
+    for (const lang of Object.keys(mod.locales)) {
+      const folder = lang + '.lproj';
+      const localized = path.join(directory, folder);
+      fs.mkdirSync(localized, { recursive: true });
+      for (const resource of ['InfoPlist.strings', 'Localizable.strings']) {
+        fs.copyFileSync(path.join(__dirname, 'clipboard-keyboard', folder, resource), path.join(localized, resource));
+        const groupName = [targetName, folder].join('/');
+        IOSConfig.XcodeUtils.ensureGroupRecursively(project, groupName);
+        IOSConfig.XcodeUtils.addResourceFileToGroup({
+          filepath: [targetName, folder, resource].join('/'),
+          groupName, project, targetUuid: keyboardID, isBuildFile: true,
+        });
+      }
     }
     const keyboard = targets[keyboardID];
     const { XcodeUtils } = IOSConfig;

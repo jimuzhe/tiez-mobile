@@ -4,6 +4,10 @@ TieZ Mobile 是 [TieZ Clipboard Manager](https://github.com/jimuzhe/tiez-clipboa
 
 ## 核心功能
 
+### 界面语言
+
+iOS 和 Android 默认跟随系统语言，可在「设置 → 通用 → 语言」选择简体中文、繁體中文、English 或日本語。重新打开 TieZ 键盘即可读取新的语言偏好。系统权限提示和快捷方式使用系统为应用选择的语言。语言设置不改变剪贴板原文或同步格式。
+
 ### 多协议云同步
 
 支持 WebDAV 与 MQTT 协议。通过 WebDAV 实现剪贴板历史记录的持久化存取，利用 MQTT 实现跨设备内容的近实时推送与同步。
@@ -25,9 +29,9 @@ TieZ Mobile 是 [TieZ Clipboard Manager](https://github.com/jimuzhe/tiez-clipboa
 
 首次使用时，在 TieZ「设置」保存 WebDAV 配置并开启「键盘剪贴板历史」。在系统「设置 → 通用 → 键盘 → 键盘 → 添加新键盘」添加「TieZ 剪贴板」。在其他 App 的输入框用地球键切换到 TieZ，再点选一条记录。
 
-在 TieZ 开启「键盘自动拉取」，并在系统键盘设置为 TieZ 开启「允许完全访问」后，切到键盘会从已配置的 WebDAV 读取快照和最新增量。键盘列表支持下拉刷新。关闭完全访问时，键盘仍可使用缓存，也可以在 TieZ 的「同步」页手动拉取。WebDAV 连接信息保存在共享钥匙串中，修改同步地址、账号、密码或密钥后需要重新开启自动拉取。
+在 TieZ 开启「键盘自动拉取」，并在系统键盘设置为 TieZ 开启「允许完全访问」后，切到键盘会从已配置的 WebDAV 读取快照和最新增量。键盘列表支持下拉刷新。关闭完全访问时，数字和符号仍可使用，也可以在 TieZ 的「记录」页手动拉取。WebDAV 连接信息保存在共享钥匙串中，配置 WebDAV 并开启键盘历史后默认同步连接资料，手动关闭自动拉取后不会自动恢复。
 
-键盘显示最近 20 条 WebDAV 记录。普通文字、链接和代码点按即插入，单条最多 16,384 个 UTF-16 代码单元。开启「允许完全访问」后，点按图片或富文本会复制到本机系统剪贴板，再在当前输入框点「粘贴」。目标 App 决定接收哪些图片和富文本格式。
+键盘显示最近 30 条记录。没有可用记录时，键盘默认显示数字和符号，可点「记录」切换。普通文字、链接和代码点按即插入，单条最多 16,384 个 UTF-16 代码单元。开启「允许完全访问」后，点按图片或富文本会复制到本机系统剪贴板，再在当前输入框点「粘贴」。目标 App 决定接收哪些图片和富文本格式。
 
 需要从 WebDAV 取回的图片和富文本会在点按时下载，此时需要开启「键盘自动拉取」并联网。键盘支持最多 8 MiB 的单张图片和 2 MiB 的单条 HTML。关闭键盘历史或清理本地缓存会清空键盘中的记录。
 
@@ -51,7 +55,7 @@ TieZ Mobile 是 [TieZ Clipboard Manager](https://github.com/jimuzhe/tiez-clipboa
 
 ### 生产构建
 
-本项目集成了 EAS Build 自动化流水线。
+本项目集成了 EAS Build 自动化流水线。iOS 上架流程、真机回归和合规材料见 [App Store 发布核对单](docs/app-store/release.md)。
 
 iOS 键盘由 Expo 预构建生成，需要原生构建。签名时将 App Group `group.com.jimuzhe.tiez.keyboard` 分配给主应用 `com.jimuzhe.tiez` 和扩展 `com.jimuzhe.tiez.keyboard`。
 
@@ -80,15 +84,15 @@ iOS 键盘由 Expo 预构建生成，需要原生构建。签名时将 App Group
 
 ### 更新通道
 
-移动端通过 `https://tiez.name666.top/api/v1/latest-version` 检查更新：
+Android 和 iOS 测试版通过 `https://tiezapp.com/api/v1/latest-version` 检查更新：
 
 - `production` 构建使用 `stable` 通道。
 - `beta`、`preview`、`ipa` 和开发构建使用 `beta` 通道。
 - Android 返回对应架构或通用 APK 的下载地址。
-- iOS 正式版返回 App Store 地址，Beta 返回 TestFlight 地址。
+- iOS 正式版由 App Store 管理更新，不请求自建更新接口。Beta 使用 TestFlight 通道。
 
 安装包仍可托管在 GitHub Release；发布完成后，在 TieZ 管理后台创建对应的
-Android/iOS 制品并发布。移动制品不填写 Tauri `.sig`。
+Android 制品并发布。移动制品不填写 Tauri `.sig`。
 
 ## 开源协议
 

@@ -4,5 +4,5 @@
     "strict": true,
     "allowImportingTsExtensions": true
   },
-  "exclude": ["node_modules", "scripts/*.test.mts"]
+  "exclude": ["node_modules", "build", "scripts/*.test.mts"]
 }

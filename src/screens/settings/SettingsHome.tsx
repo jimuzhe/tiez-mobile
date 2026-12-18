@@ -1,3 +1,5 @@
+import { selectLanguage, useLanguage, usePreference } from '../../i18n/language';
+import { t } from '../../i18n/core.ts';
 import { useRef, useEffect } from 'react';
 import { Platform, PanResponder, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -19,9 +21,9 @@ import type { SettingsStackParamList } from './SettingsStack';
 type Props = NativeStackScreenProps<SettingsStackParamList, 'SettingsHome'>;
 
 const THEME_OPTIONS = [
-  { id: 'System', title: '跟随系统' },
-  { id: 'Light', title: '浅色' },
-  { id: 'Dark', title: '深色' },
+  { id: 'System', get title() { return t("跟随系统"); } },
+  { id: 'Light', get title() { return t("浅色"); } },
+  { id: 'Dark', get title() { return t("深色"); } },
 ] as const;
 
 function HapticSlider() {
@@ -65,21 +67,21 @@ function HapticSlider() {
     },
   })).current;
 
-  const valueText = hapticLevel === 0 ? '关' : `${hapticLevel} 档`;
+  const valueText = hapticLevel === 0 ? t("关") : t("{0} 档", hapticLevel);
 
   return (
     <View style={styles.hapticWrap}>
       <View style={styles.hapticHeader}>
         <Feather name="smartphone" size={18} color={colors.secondaryText} style={styles.hapticIcon} />
-        <Text style={[styles.hapticLabel, { color: colors.text }]}>触感反馈</Text>
+        <Text style={[styles.hapticLabel, { color: colors.text }]}>{t("触感反馈")}</Text>
         <Text style={[styles.hapticValue, { color: colors.mutedText }]}>{valueText}</Text>
       </View>
       <View
         ref={trackRef}
         accessible
         accessibilityRole="adjustable"
-        accessibilityLabel="触感反馈强度"
-        accessibilityValue={{ min: 0, max: 5, now: hapticLevel, text: hapticLevel === 0 ? '关闭' : `${hapticLevel} 档` }}
+        accessibilityLabel={t("触感反馈强度")}
+        accessibilityValue={{ min: 0, max: 5, now: hapticLevel, text: hapticLevel === 0 ? t("关闭") : t("{0} 档", hapticLevel) }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={(event) => {
           if (event.nativeEvent.actionName === 'increment') applyLevel(levelRef.current + 1);
@@ -97,7 +99,7 @@ function HapticSlider() {
         {[0, 1, 2, 3, 4, 5].map((level) => (
           <View key={level} style={styles.hapticCell} pointerEvents="none">
             {level === 0 ? (
-              <Text style={{ color: hapticLevel === 0 ? colors.text : colors.mutedText, fontSize: 13, fontWeight: '600' }}>关</Text>
+              <Text style={{ color: hapticLevel === 0 ? colors.text : colors.mutedText, fontSize: 13, fontWeight: '600' }}>{t("关")}</Text>
             ) : (
               <View
                 style={[
@@ -116,6 +118,15 @@ function HapticSlider() {
 }
 
 export default function SettingsHome({ navigation }: Props) {
+  useLanguage();
+  const preference = usePreference();
+  const languages = [
+    { id: 'system', title: t("跟随系统语言") },
+    { id: 'zh-Hans', title: '简体中文' },
+    { id: 'zh-Hant', title: '繁體中文' },
+    { id: 'en', title: 'English' },
+    { id: 'ja', title: '日本語' },
+  ];
   const { themeMode, setThemeMode } = useTheme();
   const { triggerHaptic } = useHaptics();
   const s = useSettings();
@@ -127,22 +138,22 @@ export default function SettingsHome({ navigation }: Props) {
     const ok = await s.toggleKeyboardHistory(enabled);
     if (ok && enabled && Platform.OS === 'android' && s.androidKeyboardAdded === false) {
       showAlert(
-        '还差一步启用系统键盘',
-        '前往系统输入法设置勾选「TieZ 剪贴板」后即可切换使用。',
+        t("还差一步启用系统键盘"),
+        t("前往系统输入法设置勾选「TieZ 剪贴板」后即可切换使用。"),
         [
-          { text: '稍后', style: 'cancel' },
-          { text: '前往引导', onPress: () => navigation.navigate('KeyboardGuide') },
+          { text: t("稍后"), style: 'cancel' },
+          { text: t("前往引导"), onPress: () => navigation.navigate('KeyboardGuide') },
         ],
       );
     }
   };
 
   return (
-    <SettingsPage largeTitle="设置">
-      <Group title="同步">
-        <Row icon="cloud" label="云端同步" value={s.cloudSyncSummary} chevron onPress={() => navigation.navigate('CloudSync')} />
+    <SettingsPage largeTitle={t("设置")}>
+      <Group title={t("同步")}>
+        <Row icon="cloud" label={t("云端同步")} value={s.cloudSyncSummary} chevron onPress={() => navigation.navigate('CloudSync')} />
         <AppMenu
-          title="推送方式"
+          title={t("推送方式")}
           alignRight
           onSelect={(id) => {
             triggerHaptic('selection');
@@ -150,17 +161,17 @@ export default function SettingsHome({ navigation }: Props) {
           }}
           actions={[
             { id: 'webdav', title: 'WebDAV', androidIcon: 'cloud', state: sync?.pushStrategy === 'webdav' ? 'on' : 'off' },
-            { id: 'mqtt', title: 'MQTT', subtitle: '更快', androidIcon: 'zap', state: sync?.pushStrategy === 'mqtt' ? 'on' : 'off' },
+            { id: 'mqtt', title: 'MQTT', subtitle: t("更快"), androidIcon: 'zap', state: sync?.pushStrategy === 'mqtt' ? 'on' : 'off' },
           ]}
         >
-          <Row icon="send" label="推送方式" value={sync?.pushStrategy === 'mqtt' ? 'MQTT' : 'WebDAV'} chevron />
+          <Row icon="send" label={t("推送方式")} value={sync?.pushStrategy === 'mqtt' ? 'MQTT' : 'WebDAV'} chevron />
         </AppMenu>
         <Row
           icon="zap"
-          label="启动时自动上传剪贴板"
+          label={t("启动时自动上传剪贴板")}
           right={
             <AppSwitch
-              accessibilityLabel="启动时自动上传剪贴板"
+              accessibilityLabel={t("启动时自动上传剪贴板")}
               value={!!sync?.autoPushOnLaunch}
               onValueChange={(value) => {
                 triggerHaptic();
@@ -172,8 +183,8 @@ export default function SettingsHome({ navigation }: Props) {
         {s.hasSavedE2eKey ? (
           <Row
             icon="lock"
-            label="端到端加密"
-            value={s.e2eFingerprint ? '已开启' : '未开启'}
+            label={t("端到端加密")}
+            value={s.e2eFingerprint ? t("已开启") : t("未开启")}
             chevron
             onPress={() => navigation.navigate('EncryptionSettings')}
           />
@@ -181,13 +192,15 @@ export default function SettingsHome({ navigation }: Props) {
       </Group>
 
       {keyboardClipboardAvailable ? (
-        <Group title="键盘">
+        <Group title={t("键盘")} footer={Platform.OS === 'ios'
+          ? t("开启历史后，键盘可读取最近记录。配置 WebDAV 后默认与键盘共享连接信息，可关闭「键盘自动拉取」。联网拉取需要在系统设置中允许完全访问。")
+          : undefined}>
           <Row
             icon="clipboard"
-            label="键盘剪贴板历史"
+            label={t("键盘剪贴板历史")}
             right={
               <AppSwitch
-                accessibilityLabel="键盘剪贴板历史"
+                accessibilityLabel={t("键盘剪贴板历史")}
                 value={s.keyboardHistoryEnabled === true}
                 disabled={s.keyboardHistoryEnabled === null || keyboardBusy}
                 onValueChange={(v) => void handleToggleKeyboardHistory(v)}
@@ -197,10 +210,10 @@ export default function SettingsHome({ navigation }: Props) {
           {s.keyboardHistoryEnabled ? (
             <Row
               icon="refresh-cw"
-              label="键盘自动拉取"
+              label={t("键盘自动拉取")}
               right={
                 <AppSwitch
-                  accessibilityLabel="键盘自动拉取"
+                  accessibilityLabel={t("键盘自动拉取")}
                   value={s.keyboardAutoRefresh}
                   disabled={keyboardBusy}
                   onValueChange={(v) => void s.toggleKeyboardAutoRefresh(v)}
@@ -211,10 +224,10 @@ export default function SettingsHome({ navigation }: Props) {
           {Platform.OS === 'android' && s.keyboardHistoryEnabled ? (
             <Row
               icon="corner-up-left"
-              label="输入后自动切回原输入法"
+              label={t("输入后自动切回原输入法")}
               right={
                 <AppSwitch
-                  accessibilityLabel="输入后自动切回原输入法"
+                  accessibilityLabel={t("输入后自动切回原输入法")}
                   value={s.keyboardAutoSwitchBack}
                   disabled={keyboardBusy}
                   onValueChange={(v) => void s.toggleKeyboardAutoSwitchBack(v)}
@@ -224,12 +237,12 @@ export default function SettingsHome({ navigation }: Props) {
           ) : null}
           <Row
             icon="compass"
-            label="添加键盘引导"
+            label={t("添加键盘引导")}
             value={
               Platform.OS === 'android' && s.androidKeyboardAdded !== null
                 ? s.androidKeyboardAdded
-                  ? '已启用'
-                  : '去开启'
+                  ? t("已启用")
+                  : t("去开启")
                 : undefined
             }
             chevron
@@ -241,27 +254,41 @@ export default function SettingsHome({ navigation }: Props) {
         </Group>
       ) : null}
 
-      <Group title="通用">
+      <Group title={t("通用")}>
         <AppMenu
-          title="外观"
+          title={t("语言")}
+          alignRight
+          actions={languages.map(item => ({ ...item, state: item.id === preference ? 'on' : 'off' }))}
+          onSelect={id => {
+            triggerHaptic('selection');
+            selectLanguage(id);
+          }}
+        >
+          <Row icon="globe" label={t("语言")} value={languages.find(item => item.id === preference)?.title} chevron />
+        </AppMenu>
+        <AppMenu
+          title={t("外观")}
           alignRight
           onSelect={(id) => {
             triggerHaptic('selection');
             setThemeMode(id as (typeof THEME_OPTIONS)[number]['id']);
           }}
           actions={[
-            { id: 'System', title: '跟随系统', androidIcon: 'smartphone', state: themeMode === 'System' ? 'on' : 'off' },
-            { id: 'Light', title: '浅色', androidIcon: 'sun', state: themeMode === 'Light' ? 'on' : 'off' },
-            { id: 'Dark', title: '深色', androidIcon: 'moon', state: themeMode === 'Dark' ? 'on' : 'off' },
+            { id: 'System', title: t("跟随系统"), androidIcon: 'smartphone', state: themeMode === 'System' ? 'on' : 'off' },
+            { id: 'Light', title: t("浅色"), androidIcon: 'sun', state: themeMode === 'Light' ? 'on' : 'off' },
+            { id: 'Dark', title: t("深色"), androidIcon: 'moon', state: themeMode === 'Dark' ? 'on' : 'off' },
           ]}
         >
-          <Row icon="sun" label="外观" value={THEME_OPTIONS.find((o) => o.id === themeMode)?.title} chevron />
+          <Row icon="sun" label={t("外观")} value={THEME_OPTIONS.find((o) => o.id === themeMode)?.title} chevron />
         </AppMenu>
         <HapticSlider />
-        <Row icon="trash-2" label="清理本地缓存" value={s.cacheSizeLabel} onPress={s.clearCache} />
+        <Row icon="trash-2" label={t("清理本地缓存")} value={s.cacheSizeLabel} onPress={s.clearCache} />
+        {Platform.OS === 'ios' && (
+          <Row icon="shield" label={t("隐私政策")} chevron onPress={() => navigation.navigate('Privacy')} />
+        )}
         <Row
           icon="info"
-          label="关于 TieZ"
+          label={t("关于 TieZ")}
           value={`${packageJson.version}${RELEASE_CHANNEL === 'beta' ? ' Beta' : ''}`}
           chevron
           onPress={() => navigation.navigate('AboutSettings')}

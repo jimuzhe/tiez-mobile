@@ -1,3 +1,5 @@
+import { useLanguage } from '../i18n/language';
+import { t } from '../i18n/core.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
@@ -70,6 +72,7 @@ function StepHeader({
  * sharing the same visual toggle illustrations as first-launch onboarding.
  */
 export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange }: Props) {
+  useLanguage();
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
 
@@ -133,7 +136,7 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
 
     if (IS_ANDROID) {
       openAndroidKeyboardSettings().catch(() => {
-        showAlert('无法打开系统设置', '请手动前往系统「语言与输入法」勾选「TieZ 剪贴板」。');
+        showAlert(t("无法打开系统设置"), t("请手动前往系统「语言与输入法」勾选「TieZ 剪贴板」。"));
       });
     } else {
       void Linking.openSettings();
@@ -156,15 +159,15 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
       <View style={[styles.card, { backgroundColor: colors.panel }]}>
         <StepHeader
           step={1}
-          title={IS_ANDROID ? '在系统启用「TieZ 剪贴板」' : '在系统开启「TieZ」键盘'}
+          title={IS_ANDROID ? t("在系统启用「TieZ 剪贴板」") : t("在系统开启「TieZ」键盘")}
           done={step1Done}
-          doneLabel="已启用"
+          doneLabel={t("已启用")}
         />
 
         <Text style={[styles.body, { color: colors.secondaryText }]}>
           {IS_ANDROID
-            ? '在系统输入法列表中勾选「TieZ 剪贴板」。'
-            : '点下方按钮进入 TieZ 设置，点「键盘」并打开以下两个开关。'}
+            ? t("在系统输入法列表中勾选「TieZ 剪贴板」。")
+            : t("点「键盘」打开「剪贴板」，与键盘共享最近记录。「允许完全访问」可选，用于在线拉取、复制图片或富文本等功能。")}
         </Text>
 
         {!step1Done ? <KeyboardEnablePreview surface="background" /> : null}
@@ -186,7 +189,7 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
               { color: step1Done ? colors.text : colors.onAccent },
             ]}
           >
-            {step1Done ? '查看系统输入法设置' : IS_ANDROID ? '前往系统启用' : '前往设置开启'}
+            {step1Done ? t("查看系统输入法设置") : IS_ANDROID ? t("前往系统启用") : t("前往设置开启")}
           </Text>
         </Pressable>
       </View>
@@ -194,9 +197,9 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
       <View style={[styles.card, { backgroundColor: colors.panel }]}>
         <StepHeader
           step={2}
-          title="切换并试贴"
+          title={t("切换并试贴")}
           done={step2Done}
-          doneLabel={testValue.trim().length > 0 ? '已试贴' : '已切换'}
+          doneLabel={testValue.trim().length > 0 ? t("已试贴") : t("已切换")}
         />
 
         <View style={styles.testBoxWrap}>
@@ -205,7 +208,7 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
             value={testValue}
             onChangeText={setTestValue}
             onFocus={refreshStatus}
-            placeholder="点这里试贴一条内容…"
+            placeholder={t("点这里试贴一条内容…")}
             placeholderTextColor={colors.mutedText}
             multiline
             style={[
@@ -220,7 +223,7 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
                 setTestValue('');
               }}
               accessibilityRole="button"
-              accessibilityLabel="清空试贴内容"
+              accessibilityLabel={t("清空试贴内容")}
               hitSlop={8}
               style={styles.clearBtn}
             >
@@ -241,7 +244,7 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
             ]}
           >
             <Feather name="grid" size={16} color={colors.text} />
-            <Text style={[styles.actionBtnText, { color: colors.text }]}>选择「TieZ 剪贴板」</Text>
+            <Text style={[styles.actionBtnText, { color: colors.text }]}>{t("选择「TieZ 剪贴板」")}</Text>
           </Pressable>
         ) : null}
 

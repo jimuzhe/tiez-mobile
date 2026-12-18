@@ -1,3 +1,4 @@
+import { t } from '../i18n/core.ts';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -40,7 +41,7 @@ export function showAlert(title: string, message?: string, buttons?: DialogButto
   }
 
   const normalizedButtons: DialogButton[] =
-    buttons && buttons.length > 0 ? buttons : [{ text: '好的', style: 'default' }];
+    buttons && buttons.length > 0 ? buttons : [{ text: t("好的"), style: 'default' }];
   const req: DialogRequest = { title, message, buttons: normalizedButtons };
 
   if (listeners.size === 0) {
@@ -180,7 +181,7 @@ export function AppDialogHost() {
                     ]}
                     numberOfLines={1}
                   >
-                    {btn.text ?? '好的'}
+                    {btn.text ?? t("好的")}
                   </Text>
                 </Pressable>
               );

@@ -1,3 +1,5 @@
+import { useLanguage } from '../i18n/language';
+import { t } from '../i18n/core.ts';
 import { useEffect, useRef } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -62,6 +64,7 @@ function MockSwitch({
  * (modeled after WeType / Sogou keyboard onboarding).
  */
 export function KeyboardEnablePreview({ surface = 'panel' }: { surface?: 'panel' | 'background' }) {
+  useLanguage();
   const { colors } = useTheme();
   const switchColor = IS_IOS ? colors.success : colors.accent;
   const frameBg = surface === 'background' ? colors.background : colors.panel;
@@ -74,19 +77,19 @@ export function KeyboardEnablePreview({ surface = 'panel' }: { surface?: 'panel'
             <Feather name="chevron-left" size={16} color={colors.accent} />
             <Text style={[styles.navBackText, { color: colors.accent }]}>TieZ</Text>
           </View>
-          <Text style={[styles.navTitle, { color: colors.text }]}>键盘</Text>
+          <Text style={[styles.navTitle, { color: colors.text }]}>{t("键盘")}</Text>
           <View style={styles.navSpacer} />
         </View>
 
         <View style={styles.mockList}>
           <View style={styles.mockRow}>
-            <Text style={[styles.mockRowLabel, { color: colors.text }]}>剪贴板</Text>
+            <Text style={[styles.mockRowLabel, { color: colors.text }]}>{t("剪贴板")}</Text>
             <MockSwitch active delay={260} accentColor={switchColor} />
           </View>
           <View style={[styles.divider, { backgroundColor: colors.line }]} />
           <View style={styles.mockRow}>
-            <Text style={[styles.mockRowLabel, { color: colors.text }]}>允许完全访问</Text>
-            <MockSwitch active delay={680} accentColor={switchColor} />
+            <Text style={[styles.mockRowLabel, { color: colors.text }]}>{t("允许完全访问")}</Text>
+            <MockSwitch active={false} accentColor={switchColor} />
           </View>
         </View>
       </View>
@@ -96,17 +99,17 @@ export function KeyboardEnablePreview({ surface = 'panel' }: { surface?: 'panel'
   return (
     <View style={[styles.frame, { backgroundColor: frameBg, borderColor: colors.line }]}>
       <View style={[styles.androidHeader, { borderBottomColor: colors.line }]}>
-        <Text style={[styles.navTitle, { color: colors.text }]}>管理屏幕键盘</Text>
+        <Text style={[styles.navTitle, { color: colors.text }]}>{t("管理屏幕键盘")}</Text>
       </View>
 
       <View style={styles.mockList}>
         <View style={styles.mockRow}>
-          <Text style={[styles.mockRowMuted, { color: colors.mutedText }]}>系统默认输入法</Text>
+          <Text style={[styles.mockRowMuted, { color: colors.mutedText }]}>{t("系统默认输入法")}</Text>
           <MockSwitch active={false} accentColor={switchColor} />
         </View>
         <View style={[styles.divider, { backgroundColor: colors.line }]} />
         <View style={styles.mockRow}>
-          <Text style={[styles.mockRowLabel, { color: colors.text, fontWeight: '600' }]}>TieZ 剪贴板</Text>
+          <Text style={[styles.mockRowLabel, { color: colors.text, fontWeight: '600' }]}>{t("TieZ 剪贴板")}</Text>
           <MockSwitch active delay={320} accentColor={switchColor} />
         </View>
       </View>
@@ -120,6 +123,7 @@ export function KeyboardEnablePreview({ surface = 'panel' }: { surface?: 'panel'
  * long-press spacebar, globe, or notification shade).
  */
 export function KeyboardSwitchHint() {
+  useLanguage();
   const { colors } = useTheme();
   if (IS_IOS) {
     return (
@@ -127,9 +131,7 @@ export function KeyboardSwitchHint() {
         <View style={[styles.globePill, { backgroundColor: colors.accent }]}>
           <Feather name="globe" size={14} color={colors.onAccent} />
         </View>
-        <Text style={[styles.hintText, { color: colors.secondaryText }]}>
-          打字时轻点键盘左下角地球图标，切换至「TieZ」
-        </Text>
+        <Text style={[styles.hintText, { color: colors.secondaryText }]}>{t("打字时轻点键盘左下角地球图标，切换至「TieZ」")}</Text>
       </View>
     );
   }
@@ -140,10 +142,10 @@ export function KeyboardSwitchHint() {
         <View style={[styles.globePill, { backgroundColor: colors.accent }]}>
           <Feather name="grid" size={13} color={colors.onAccent} />
         </View>
-        <Text style={[styles.androidHintTitle, { color: colors.text }]}>日常打字切换方式</Text>
+        <Text style={[styles.androidHintTitle, { color: colors.text }]}>{t("日常打字切换方式")}</Text>
       </View>
       <Text style={[styles.androidHintList, { color: colors.secondaryText }]}>
-        {'· 点屏幕右下角键盘或九宫格小点图标\n· 长按键盘空格键，或点输入法地球图标\n· 下拉通知栏点击「选择输入法」'}
+        {t("· 点屏幕右下角键盘或九宫格小点图标\n· 长按键盘空格键，或点输入法地球图标\n· 下拉通知栏点击「选择输入法」")}
       </Text>
     </View>
   );

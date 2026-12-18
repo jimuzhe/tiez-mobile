@@ -1,3 +1,5 @@
+import { useLanguage } from '../../i18n/language';
+import { t } from '../../i18n/core.ts';
 import { memo, useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -15,6 +17,7 @@ const videoThumbCache = new Map<string, string>();
 const buildCachedImageSource = (uri: string) => ({ uri, cache: 'force-cache' as const });
 
 function AutoHeightImage({ uri, maxWidth }: { uri: string; maxWidth: number }) {
+  useLanguage();
   const [aspectRatio, setAspectRatio] = useState<number>(() => aspectCache.get(uri) ?? 1);
 
   useEffect(() => {
@@ -50,6 +53,7 @@ function AutoHeightImage({ uri, maxWidth }: { uri: string; maxWidth: number }) {
 }
 
 function VideoThumbnailView({ uri }: { uri: string }) {
+  useLanguage();
   const { colors } = useTheme();
   const [thumb, setThumb] = useState<string | null>(() => videoThumbCache.get(uri) ?? null);
 
@@ -123,13 +127,13 @@ function TransferMessageBubble({
 
   const menuActions: AppMenuAction[] = item.msg_type === 'text'
     ? [
-        { id: 'copy', title: '复制', iosIcon: 'doc.on.doc', androidIcon: 'copy' },
-        { id: 'select', title: '全屏选择', iosIcon: 'arrow.up.left.and.arrow.down.right', androidIcon: 'maximize-2' },
+        { id: 'copy', title: t("复制"), iosIcon: 'doc.on.doc', androidIcon: 'copy' },
+        { id: 'select', title: t("全屏选择"), iosIcon: 'arrow.up.left.and.arrow.down.right', androidIcon: 'maximize-2' },
       ]
     : [
         {
           id: 'download',
-          title: item.msg_type === 'image' ? '保存到相册' : '保存 / 分享',
+          title: item.msg_type === 'image' ? t("保存到相册") : t("保存 / 分享"),
           iosIcon: 'square.and.arrow.down',
           androidIcon: 'download',
         },
@@ -201,9 +205,9 @@ function TransferMessageBubble({
             />
             <Text style={[styles.fileName, { color: isMe ? colors.onAccent : colors.text }]} numberOfLines={2}>
               {item.msg_type === 'image'
-                ? '图片加载中…'
+                ? t("图片加载中…")
                 : item.msg_type === 'video'
-                  ? '视频加载中…'
+                  ? t("视频加载中…")
                   : transferFileName(item.content)}
             </Text>
           </View>

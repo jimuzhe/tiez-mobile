@@ -110,6 +110,19 @@ private data class KeyboardPalette(
 }
 
 class TieZKeyboardService : InputMethodService() {
+  private lateinit var strings: Context
+
+  private fun loadLanguage() {
+    val tag = getSharedPreferences("TieZ", MODE_PRIVATE).getString("language", "system")
+    strings = if (tag == null || tag == "system") this else {
+      val config = Configuration(resources.configuration)
+      config.setLocale(Locale.forLanguageTag(tag))
+      createConfigurationContext(config)
+    }
+  }
+
+  private fun keyboardText(id: Int, vararg args: Any): String = strings.getString(id, *args)
+
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -172,6 +185,7 @@ class TieZKeyboardService : InputMethodService() {
   override fun onCreateInputView(): View {
     palette = KeyboardPalette.forConfig(resources.configuration)
 
+    loadLanguage()
     rootView = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       layoutParams = ViewGroup.LayoutParams(
@@ -196,7 +210,7 @@ class TieZKeyboardService : InputMethodService() {
       )
     }
 
-    globeButton = createToolbarButton(R.drawable.ic_tz_globe, "切换输入法", dp(38)).apply {
+    globeButton = createToolbarButton(R.drawable.ic_tz_globe, keyboardText(R.string.tz_switch_keyboard_short), dp(38)).apply {
       setOnClickListener {
         hapticKey(this)
         switchToPreviousOrPickIme()
@@ -208,7 +222,7 @@ class TieZKeyboardService : InputMethodService() {
       }
     }
 
-    transferButton = createToolbarButton(R.drawable.ic_tz_send, "打开互传", dp(38)).apply {
+    transferButton = createToolbarButton(R.drawable.ic_tz_send, keyboardText(R.string.tz_open_transfer), dp(38)).apply {
       setOnClickListener {
         hapticKey(this)
         openTransferScreen()
@@ -218,7 +232,7 @@ class TieZKeyboardService : InputMethodService() {
     val refreshSlot = FrameLayout(this).apply {
       layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
     }
-    refreshButton = createToolbarButton(R.drawable.ic_tz_refresh, "立即刷新同步", dp(38)).apply {
+    refreshButton = createToolbarButton(R.drawable.ic_tz_refresh, keyboardText(R.string.tz_refresh_now), dp(38)).apply {
       layoutParams = FrameLayout.LayoutParams(
         FrameLayout.LayoutParams.MATCH_PARENT,
         FrameLayout.LayoutParams.MATCH_PARENT
@@ -246,7 +260,7 @@ class TieZKeyboardService : InputMethodService() {
     }
 
     var deleteHandledByTouch = false
-    deleteButton = createToolbarButton(R.drawable.ic_tz_backspace, "删除", dp(44)).apply {
+    deleteButton = createToolbarButton(R.drawable.ic_tz_backspace, keyboardText(R.string.tz_delete), dp(44)).apply {
       setOnClickListener {
         if (deleteHandledByTouch) {
           deleteHandledByTouch = false
@@ -380,7 +394,12 @@ class TieZKeyboardService : InputMethodService() {
 
   override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
     super.onStartInputView(info, restarting)
+    loadLanguage()
     if (!::rootView.isInitialized) return
+    globeButton.contentDescription = keyboardText(R.string.tz_switch_keyboard_short)
+    transferButton.contentDescription = keyboardText(R.string.tz_open_transfer)
+    refreshButton.contentDescription = keyboardText(R.string.tz_refresh_now)
+    deleteButton.contentDescription = keyboardText(R.string.tz_delete)
     palette = KeyboardPalette.forConfig(resources.configuration)
     applyTheme()
     refreshStatus = null
@@ -542,7 +561,7 @@ class TieZKeyboardService : InputMethodService() {
       startActivity(intent)
       requestHideSelf(0)
     } catch (_: Throwable) {
-      showTemporaryStatus("无法打开 TieZ", palette.textSecondary)
+      showTemporaryStatus(keyboardText(R.string.tz_can_t_open_tiez), palette.textSecondary)
     }
   }
 
@@ -588,23 +607,23 @@ class TieZKeyboardService : InputMethodService() {
       when {
         history == null -> showEmpty(
           R.drawable.ic_tz_keyboard,
-          "还没有开启键盘历史",
-          "在 TieZ 的「设置 → 键盘」里打开"
+          keyboardText(R.string.tz_keyboard_history_is_off),
+          keyboardText(R.string.tz_enable_it_in_tiez_settings_keyboards)
         )
         history.connectionID == null -> showEmpty(
           R.drawable.ic_tz_refresh,
-          "还没有记录",
-          "在 TieZ 设置里开启「键盘自动拉取」，或打开 TieZ 记录页拉取一次"
+          keyboardText(R.string.tz_no_clips_yet),
+          keyboardText(R.string.tz_enable_auto_refresh_in_tiez_or)
         )
-        refreshStatus != null && refreshStatus != "同步中…" -> showEmpty(
+        refreshStatus != null && refreshStatus != keyboardText(R.string.tz_syncing) -> showEmpty(
           R.drawable.ic_tz_wifi_off,
-          "暂时连不上 WebDAV",
-          "检查网络后点上方刷新重试"
+          keyboardText(R.string.tz_can_t_reach_webdav),
+          keyboardText(R.string.tz_check_your_network_then_tap_refresh)
         )
         else -> showEmpty(
           R.drawable.ic_tz_clipboard,
-          "暂无已同步的记录",
-          "电脑上复制的内容会出现在这里"
+          keyboardText(R.string.tz_no_synced_clips_yet),
+          keyboardText(R.string.tz_clips_from_your_computer_will_appear)
         )
       }
     } else {
@@ -639,13 +658,13 @@ class TieZKeyboardService : InputMethodService() {
       setRefreshLoading(false)
       refreshStatus = null
       if (manual) {
-        showTemporaryStatus("请开启「键盘自动拉取」", palette.textSecondary)
+        showTemporaryStatus(keyboardText(R.string.tz_enable_auto_refresh_short), palette.textSecondary)
       }
       showHistory(storedHistory)
       return
     }
 
-    refreshStatus = "同步中…"
+    refreshStatus = keyboardText(R.string.tz_syncing)
     setRefreshLoading(true)
     updateStatusLabel()
     val generation = refreshGeneration
@@ -678,7 +697,7 @@ class TieZKeyboardService : InputMethodService() {
       } catch (e: CancellationException) {
         throw e
       } catch (_: Throwable) {
-        refreshStatus = "同步失败"
+        refreshStatus = keyboardText(R.string.tz_sync_failed)
       } finally {
         if (generation == refreshGeneration) {
           refreshJob = null
@@ -686,7 +705,7 @@ class TieZKeyboardService : InputMethodService() {
           swipeRefresh.isRefreshing = false
           showHistory(KeyboardStorage.readHistory(this@TieZKeyboardService))
           if (succeeded && manual) {
-            showTemporaryStatus("已同步", palette.success, 1_200L)
+            showTemporaryStatus(keyboardText(R.string.tz_synced), palette.success, 1_200L)
           }
         }
       }
@@ -711,7 +730,7 @@ class TieZKeyboardService : InputMethodService() {
       if (ic != null) {
         ic.commitText(item.text, 1)
         hapticSuccess(anchorView)
-        showTemporaryStatus("已输入", palette.success, 1_100L)
+        showTemporaryStatus(keyboardText(R.string.tz_inserted), palette.success, 1_100L)
         scheduleAutoSwitchBack()
       } else {
         copyPlainTextFallback(item.text, anchorView)
@@ -725,7 +744,7 @@ class TieZKeyboardService : InputMethodService() {
     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     cm?.setPrimaryClip(ClipData.newPlainText("TieZ", text))
     hapticSuccess(anchorView)
-    showTemporaryStatus("已复制，请粘贴", palette.accent, 2_200L)
+    showTemporaryStatus(keyboardText(R.string.tz_copied_paste_now), palette.accent, 2_200L)
   }
 
   private fun containsItem(item: KeyboardClipboardItem, history: KeyboardHistory): Boolean {
@@ -744,11 +763,11 @@ class TieZKeyboardService : InputMethodService() {
       !item.contentBlobHash.isNullOrEmpty() || inline == null
     }
     if (needsNetwork && history.connectionID == null) {
-      showTemporaryStatus("请开启「键盘自动拉取」", palette.textSecondary)
+      showTemporaryStatus(keyboardText(R.string.tz_enable_auto_refresh_short), palette.textSecondary)
       return
     }
 
-    tempStatus = if (item.kind == KeyboardItemKind.IMAGE) "准备图片…" else "准备内容…"
+    tempStatus = if (item.kind == KeyboardItemKind.IMAGE) keyboardText(R.string.tz_preparing_image) else keyboardText(R.string.tz_preparing)
     tempStatusColor = palette.textSecondary
     updateStatusLabel()
 
@@ -769,7 +788,7 @@ class TieZKeyboardService : InputMethodService() {
 
           val current = KeyboardStorage.readHistory(this@TieZKeyboardService)
           if (current == null || current.revision != history.revision || !containsItem(item, current)) {
-            showTemporaryStatus("记录已更新", palette.textSecondary)
+            showTemporaryStatus(keyboardText(R.string.tz_clips_updated), palette.textSecondary)
             showHistory(current)
             return@launch
           }
@@ -780,13 +799,13 @@ class TieZKeyboardService : InputMethodService() {
           val committed = tryCommitImageToEditor(prepared)
           if (committed) {
             hapticSuccess(anchorView)
-            showTemporaryStatus("已发送图片", palette.success, 1_500L)
+            showTemporaryStatus(keyboardText(R.string.tz_image_sent), palette.success, 1_500L)
             scheduleAutoSwitchBack()
           } else {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             cm?.setPrimaryClip(ClipData.newUri(contentResolver, "TieZ", prepared.uri))
             hapticSuccess(anchorView)
-            showTemporaryStatus("已复制图片，请粘贴", palette.accent, 2_400L)
+            showTemporaryStatus(keyboardText(R.string.tz_image_copied_paste_now), palette.accent, 2_400L)
           }
           return@launch
         }
@@ -819,7 +838,7 @@ class TieZKeyboardService : InputMethodService() {
 
         val current = KeyboardStorage.readHistory(this@TieZKeyboardService)
         if (current == null || current.revision != history.revision || !containsItem(item, current)) {
-          showTemporaryStatus("记录已更新", palette.textSecondary)
+          showTemporaryStatus(keyboardText(R.string.tz_clips_updated), palette.textSecondary)
           showHistory(current)
           return@launch
         }
@@ -857,17 +876,17 @@ class TieZKeyboardService : InputMethodService() {
 
         hapticSuccess(anchorView)
         if (inserted) {
-          showTemporaryStatus("已输入", palette.success, 1_100L)
+          showTemporaryStatus(keyboardText(R.string.tz_inserted), palette.success, 1_100L)
           scheduleAutoSwitchBack()
         } else {
-          showTemporaryStatus("已复制，请粘贴", palette.accent, 2_400L)
+          showTemporaryStatus(keyboardText(R.string.tz_copied_paste_now), palette.accent, 2_400L)
         }
       } catch (e: CancellationException) {
         throw e
       } catch (_: KeyboardWebDAVException.AssetTooLarge) {
-        showTemporaryStatus("内容过大", palette.textSecondary)
+        showTemporaryStatus(keyboardText(R.string.tz_too_large), palette.textSecondary)
       } catch (_: Throwable) {
-        showTemporaryStatus("输入失败", palette.textSecondary)
+        showTemporaryStatus(keyboardText(R.string.tz_insert_failed), palette.textSecondary)
       } finally {
         actionJob = null
       }
@@ -879,7 +898,7 @@ class TieZKeyboardService : InputMethodService() {
     val editorInfo = currentInputEditorInfo ?: return false
     if (!editorAcceptsMimeType(editorInfo, prepared.mimeType)) return false
 
-    val desc = ClipDescription("TieZ 图片", arrayOf(prepared.mimeType))
+    val desc = ClipDescription(keyboardText(R.string.tz_tiez_image), arrayOf(prepared.mimeType))
     val contentInfo = InputContentInfoCompat(prepared.uri, desc, null)
     val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
       InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
@@ -1093,7 +1112,7 @@ class TieZKeyboardService : InputMethodService() {
       holder.photoIcon.imageTintList = ColorStateList.valueOf(palette.textSecondary)
 
       val timeLabel = item.timestamp?.let { formatRelativeTime(it.toLong()) }
-      val pinLabel = if (item.isPinned) "已固定" else null
+      val pinLabel = if (item.isPinned) keyboardText(R.string.tz_pinned) else null
       val displaySource = item.text.ifBlank { item.preview.orEmpty() }
       val preview = displaySource.take(200)
         .replace("\r\n", " ")
@@ -1111,8 +1130,8 @@ class TieZKeyboardService : InputMethodService() {
 
       when (item.kind) {
         KeyboardItemKind.IMAGE -> {
-          holder.titleView.text = "图片"
-          holder.metaView.text = listOfNotNull(pinLabel, "点按发送或复制", timeLabel).joinToString(" · ")
+          holder.titleView.text = keyboardText(R.string.tz_image)
+          holder.metaView.text = listOfNotNull(pinLabel, keyboardText(R.string.tz_tap_to_send_or_copy), timeLabel).joinToString(" · ")
           holder.metaView.visibility = View.VISIBLE
           holder.mediaSlot.visibility = View.VISIBLE
 
@@ -1130,12 +1149,12 @@ class TieZKeyboardService : InputMethodService() {
         }
         KeyboardItemKind.TEXT, KeyboardItemKind.RICH_TEXT -> {
           holder.mediaSlot.visibility = View.GONE
-          holder.titleView.text = preview.ifEmpty { "带格式内容" }
+          holder.titleView.text = preview.ifEmpty { keyboardText(R.string.tz_formatted_content) }
           val tag = when {
-            item.text.isEmpty() && item.kind == KeyboardItemKind.RICH_TEXT -> "长富文本"
-            item.text.isEmpty() -> "长文本"
-            looksLikeCode -> "代码"
-            item.kind == KeyboardItemKind.RICH_TEXT -> "富文本"
+            item.text.isEmpty() && item.kind == KeyboardItemKind.RICH_TEXT -> keyboardText(R.string.tz_long_rich_text)
+            item.text.isEmpty() -> keyboardText(R.string.tz_long_text)
+            looksLikeCode -> keyboardText(R.string.tz_code)
+            item.kind == KeyboardItemKind.RICH_TEXT -> keyboardText(R.string.tz_rich_text)
             else -> null
           }
           val meta = listOfNotNull(pinLabel, tag, timeLabel).joinToString(" · ")
@@ -1189,16 +1208,17 @@ class TieZKeyboardService : InputMethodService() {
   companion object {
     private val CODE_REGEX = Regex("""^\s*[$>#]|[{};]|^\s*(npm|git|cd|sudo) """)
 
-    fun formatRelativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+  }
+
+  private fun formatRelativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
       val diffSec = (nowMs - timestampMs) / 1000L
       return when {
-        diffSec < 60L -> "刚刚"
-        diffSec < 3_600L -> "${diffSec / 60L} 分钟前"
-        diffSec < 86_400L -> "${diffSec / 3_600L} 小时前"
-        diffSec < 172_800L -> "昨天"
-        diffSec < 604_800L -> "${diffSec / 86_400L} 天前"
-        else -> SimpleDateFormat("M月d日", Locale.CHINA).format(Date(timestampMs))
+        diffSec < 60L -> keyboardText(R.string.tz_just_now)
+        diffSec < 3_600L -> keyboardText(R.string.tz_minutes, diffSec / 60L)
+        diffSec < 86_400L -> keyboardText(R.string.tz_hours, diffSec / 3_600L)
+        diffSec < 172_800L -> keyboardText(R.string.tz_yesterday)
+        diffSec < 604_800L -> keyboardText(R.string.tz_days, diffSec / 86_400L)
+        else -> SimpleDateFormat(keyboardText(R.string.tz_date), strings.resources.configuration.locales[0]).format(Date(timestampMs))
       }
     }
-  }
 }

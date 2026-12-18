@@ -1,3 +1,4 @@
+import { t } from '../i18n/core.ts';
 // Low-level WebDAV HTTP protocol client with AbortController timeouts,
 // UTF-8 Basic Auth, directory-creation caching, and E2E box sealing/opening.
 import { encodeBase64Utf8 } from './base64';
@@ -123,7 +124,7 @@ async function fetchWithTimeout(
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error('WebDAV 请求超时，请检查网络连接');
+      throw new Error(t("WebDAV 请求超时，请检查网络连接"));
     }
     throw error;
   } finally {
@@ -164,7 +165,7 @@ async function mkcolIfNeeded(settings: MobileSyncSettings, relativePath: string)
   if (response.ok || response.status === 301 || response.status === 405 || response.status === 409) {
     return;
   }
-  throw new Error(`WebDAV 目录创建失败：${response.status}`);
+  throw new Error(t("WebDAV 目录创建失败：{0}", response.status));
 }
 
 /**
@@ -211,7 +212,7 @@ export async function listWebDavCollection(settings: MobileSyncSettings, relativ
   if (!response.ok && response.status !== 207) {
     const text = await response.text().catch(() => '');
     logWebDavDebug('PROPFIND failed', { url, status: response.status, body: truncateLogText(text) });
-    throw new Error(`WebDAV 列表读取失败：${response.status}${text ? ` ${text}` : ''}`);
+    throw new Error(t("WebDAV 列表读取失败：{0}{1}", response.status, text ? ` ${text}` : ''));
   }
 
   const text = await response.text();
@@ -238,7 +239,7 @@ export async function fetchWebDavJson<T>(
   if (!response.ok) {
     const text = await response.text().catch(() => '');
     logWebDavDebug('GET failed', { url, status: response.status, body: truncateLogText(text) });
-    throw new Error(`WebDAV 读取失败：${response.status}${text ? ` ${text}` : ''}`);
+    throw new Error(t("WebDAV 读取失败：{0}{1}", response.status, text ? ` ${text}` : ''));
   }
 
   let text: string;
@@ -274,7 +275,7 @@ export async function putWebDavJson(
   if (!response.ok) {
     const text = await response.text().catch(() => '');
     logWebDavDebug('PUT failed', { url, status: response.status, body: truncateLogText(text) });
-    throw new Error(`WebDAV 写入失败：${response.status}${text ? ` ${text}` : ''}`);
+    throw new Error(t("WebDAV 写入失败：{0}{1}", response.status, text ? ` ${text}` : ''));
   }
 
   logWebDavDebug('PUT success', { url, status: response.status });
@@ -314,12 +315,12 @@ export async function fetchWebDavBlob(
   if (!response.ok) {
     const text = await response.text().catch(() => '');
     logWebDavDebug('BLOB failed', { url, status: response.status, body: truncateLogText(text) });
-    throw new Error(`WebDAV blob 读取失败：${response.status}${text ? ` ${text}` : ''}`);
+    throw new Error(t("WebDAV blob 读取失败：{0}{1}", response.status, text ? ` ${text}` : ''));
   }
 
   const buffer = openDownloaded(settings, 'blob', new Uint8Array(await response.arrayBuffer()));
   if (!buffer) {
-    throw new Error('WebDAV blob 无法用本机的端到端密钥读取');
+    throw new Error(t("WebDAV blob 无法用本机的端到端密钥读取"));
   }
   logWebDavDebug('BLOB success', { url, status: response.status, bytes: buffer.length });
   return buffer;
@@ -382,7 +383,7 @@ export async function testWebDavConnection(
 ): Promise<void> {
   const baseUrl = settings.webdavUrl.trim();
   if (!/^https?:\/\//i.test(baseUrl)) {
-    throw new Error('服务器地址需以 http:// 或 https:// 开头');
+    throw new Error(t("服务器地址需以 http:// 或 https:// 开头"));
   }
   const response = await fetchWithTimeout(
     joinWebDavUrl(baseUrl, ''),
@@ -397,9 +398,9 @@ export async function testWebDavConnection(
     10_000,
   );
   if (response.status === 401 || response.status === 403) {
-    throw new Error(`认证失败（${response.status}），请检查用户名或密码`);
+    throw new Error(t("认证失败（{0}），请检查用户名或密码", response.status));
   }
   if (!response.ok && response.status !== 207) {
-    throw new Error(`服务器返回 ${response.status}，请检查 WebDAV 地址`);
+    throw new Error(t("服务器返回 {0}，请检查 WebDAV 地址", response.status));
   }
 }

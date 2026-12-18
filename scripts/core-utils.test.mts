@@ -7,7 +7,7 @@ import {
   onDeepLinkAction,
   parseDeepLinkAction,
 } from '../src/lib/deepLinkActions.ts';
-import { filterRecords, isImageUri, mergeRecords, splitPinned } from '../src/lib/records.ts';
+import { displayText, filterRecords, isCopyableAsText, isImageUri, mergeRecords, splitPinned, toHomeRecord } from '../src/lib/records.ts';
 import { shouldShowKeyboardOnboarding } from '../src/lib/onboardingCore.ts';
 
 // 1. Base64 UTF-8 (Chinese / accented credentials & URL-safe decoding)
@@ -76,7 +76,7 @@ const merged = mergeRecords(
   ],
   [
     { id: 'l1', content: 'hello world', createdAt: 100 }, // deduped against remote
-    { id: 'l2', content: 'https://tiez.name666.top', createdAt: 250 },
+    { id: 'l2', content: 'https://tiezapp.com', createdAt: 250 },
   ],
 );
 assert.equal(merged.length, 3);
@@ -86,6 +86,33 @@ assert.equal(pinned[0].id, 'r1');
 assert.equal(recent.length, 2);
 assert.equal(filterRecords(merged, { filter: 'link', query: '', tag: null }).length, 1);
 assert.equal(filterRecords(merged, { filter: 'all', query: '', tag: 'work' }).length, 1);
+
+const emptyRich = toHomeRecord({
+  id: 'r-rich-empty',
+  content_type: 'text',
+  is_rich_text: true,
+  content: '   ',
+  source_app: 'Mac',
+  timestamp: 400,
+  preview: '',
+  tags: [],
+});
+assert.equal(emptyRich.kind, 'rich');
+assert.equal(displayText(emptyRich), '带格式内容');
+assert.equal(isCopyableAsText(emptyRich), false);
+
+const filledRich = toHomeRecord({
+  id: 'r-rich-text',
+  content_type: 'text',
+  is_rich_text: true,
+  content: '标题\n正文',
+  source_app: 'Mac',
+  timestamp: 401,
+  preview: '',
+  tags: [],
+});
+assert.equal(displayText(filledRich), '标题 正文');
+assert.equal(isCopyableAsText(filledRich), true);
 
 // 5. First-launch keyboard onboarding gating
 assert.equal(shouldShowKeyboardOnboarding({ available: true, seen: false, hasInitialDeepLink: false }), true);

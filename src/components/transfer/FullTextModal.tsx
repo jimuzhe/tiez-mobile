@@ -1,3 +1,4 @@
+import { t } from '../../i18n/core.ts';
 import { Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,12 +18,12 @@ export default function FullTextModal({ text, onClose, onCopyAndClose }: Props) 
     <Modal visible animationType="fade" transparent={false} onRequestClose={onClose}>
       <View style={[styles.container, { backgroundColor: colors.background, paddingTop: Math.max(insets.top, 20) }]}>
         <View style={[styles.header, { borderBottomColor: colors.line }]}>
-          <TouchableOpacity onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="关闭">
+          <TouchableOpacity onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel={t("关闭")}>
             <Feather name="x" size={24} color={colors.text} />
           </TouchableOpacity>
-          <Text style={[styles.title, { color: colors.text }]}>文本预览</Text>
+          <Text style={[styles.title, { color: colors.text }]}>{t("文本预览")}</Text>
           <TouchableOpacity onPress={onCopyAndClose} hitSlop={8} accessibilityRole="button">
-            <Text style={[styles.copyAction, { color: colors.accent }]}>复制</Text>
+            <Text style={[styles.copyAction, { color: colors.accent }]}>{t("复制")}</Text>
           </TouchableOpacity>
         </View>
         <ScrollView contentContainerStyle={styles.body}>

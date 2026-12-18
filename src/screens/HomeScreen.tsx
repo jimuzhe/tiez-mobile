@@ -1,3 +1,5 @@
+import { useLanguage } from '../i18n/language';
+import { t } from '../i18n/core.ts';
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -65,7 +67,7 @@ function AndroidHomeHeader({
   return (
     <View style={[styles.androidHeader, { paddingTop: insets.top + 10, backgroundColor: colors.background }]}>
       <View style={styles.androidTitleRow}>
-        <Text style={[styles.androidTitle, { color: colors.text }]}>记录</Text>
+        <Text style={[styles.androidTitle, { color: colors.text }]}>{t("记录")}</Text>
         {showFilter ? (
           <TypeFilterMenu variant="pill" value={filter} onChange={onFilterChange} />
         ) : null}
@@ -75,7 +77,7 @@ function AndroidHomeHeader({
         <TextInput
           value={query}
           onChangeText={setRecordSearch}
-          placeholder="搜索记录"
+          placeholder={t("搜索记录")}
           placeholderTextColor={colors.mutedText}
           autoCapitalize="none"
           autoCorrect={false}
@@ -87,7 +89,7 @@ function AndroidHomeHeader({
             onPress={() => setRecordSearch('')}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="清空搜索"
+            accessibilityLabel={t("清空搜索")}
           >
             <Feather name="x-circle" size={16} color={colors.mutedText} />
           </Pressable>
@@ -98,6 +100,7 @@ function AndroidHomeHeader({
 }
 
 export default function HomeScreen({ navigation }: Props) {
+  const language = useLanguage();
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
   const tabBarHeight = useTabBarInset();
@@ -124,7 +127,7 @@ export default function HomeScreen({ navigation }: Props) {
     try {
       await sync.refresh();
     } catch (error) {
-      showAlert('拉取失败', error instanceof Error ? error.message : '拉取失败');
+      showAlert(t("拉取失败"), error instanceof Error ? error.message : t("拉取失败"));
     } finally {
       setRefreshing(false);
     }
@@ -135,10 +138,10 @@ export default function HomeScreen({ navigation }: Props) {
     try {
       await sync.upload(texts);
       triggerHaptic('success');
-      toast.show(texts.length > 1 ? `已上传 ${texts.length} 条` : '已上传');
+      toast.show(texts.length > 1 ? t("已上传 {0} 条", texts.length) : t("已上传"));
       return true;
     } catch (error) {
-      showAlert('上传失败', error instanceof Error ? error.message : '上传失败');
+      showAlert(t("上传失败"), error instanceof Error ? error.message : t("上传失败"));
       return false;
     } finally {
       setUploading(false);
@@ -160,9 +163,9 @@ export default function HomeScreen({ navigation }: Props) {
         await sync.markSelfClipboardText(record.content.trim());
       }
       triggerHaptic('success');
-      toast.show('已复制');
+      toast.show(t("已复制"));
     } catch (error) {
-      showAlert('复制失败', error instanceof Error ? error.message : '复制失败');
+      showAlert(t("复制失败"), error instanceof Error ? error.message : t("复制失败"));
     }
   }, [openDetail, sync.markSelfClipboardText, toast.show, triggerHaptic]);
 
@@ -174,9 +177,9 @@ export default function HomeScreen({ navigation }: Props) {
   syncActionRef.current = async () => {
     try {
       await sync.refresh();
-      toast.show('已同步');
+      toast.show(t("已同步"));
     } catch (err) {
-      showAlert('同步失败', err instanceof Error ? err.message : '同步失败');
+      showAlert(t("同步失败"), err instanceof Error ? err.message : t("同步失败"));
     }
   };
   useEffect(() => onDeepLinkAction((action) => {
@@ -197,9 +200,9 @@ export default function HomeScreen({ navigation }: Props) {
     const status = sync.status;
     if (status.state === 'unconfigured') navigation.navigate('Settings', { screen: 'CloudSync', initial: false });
     else if (status.state === 'error') {
-      showAlert('同步失败', status.message, [
-        { text: '关闭', style: 'cancel' },
-        { text: '重试', onPress: () => void onRefresh() },
+      showAlert(t("同步失败"), status.message, [
+        { text: t("关闭"), style: 'cancel' },
+        { text: t("重试"), onPress: () => void onRefresh() },
       ]);
     } else if (status.state === 'ok') void onRefresh();
   }, [navigation, onRefresh, sync.status]);
@@ -212,10 +215,10 @@ export default function HomeScreen({ navigation }: Props) {
     const { pinned, recent } = splitPinned(filterRecords(sync.records, { filter, query, tag }));
     const limit = isFiltering ? recent.length : PAGE_SIZE * (extraPages + 1);
     const out: Section[] = [];
-    if (pinned.length) out.push({ key: 'pinned', title: '已固定', data: pinned });
-    if (recent.length) out.push({ key: 'recent', title: '最近', data: recent.slice(0, limit) });
+    if (pinned.length) out.push({ key: 'pinned', title: t("已固定"), data: pinned });
+    if (recent.length) out.push({ key: 'recent', title: t("最近"), data: recent.slice(0, limit) });
     return { sections: out, hiddenCount: Math.max(0, recent.length - limit) };
-  }, [extraPages, filter, isFiltering, query, sync.records, tag]);
+  }, [language, extraPages, filter, isFiltering, query, sync.records, tag]);
 
   const unconfigured = sync.status.state === 'unconfigured';
   const firstLoad = sync.status.state === 'syncing' && sync.records.length === 0;
@@ -247,7 +250,7 @@ export default function HomeScreen({ navigation }: Props) {
           )
         : undefined,
     });
-  }, [filter, navigation, showFilter, triggerHaptic]);
+  }, [language, filter, navigation, showFilter, triggerHaptic]);
 
   const statusLine = useMemo(
     () => <SyncStatusLine status={sync.status} onPress={onPressStatus} />,
@@ -259,34 +262,30 @@ export default function HomeScreen({ navigation }: Props) {
       {sections.length === 0 && !unconfigured ? <View style={styles.statusAlone}>{statusLine}</View> : null}
       {tag ? (
         <Pressable onPress={() => setTag(null)} accessibilityRole="button" style={styles.tagFilter}>
-          <Text style={[styles.tagFilterText, { color: colors.secondaryText }]}>只看 #{tag}</Text>
+          <Text style={[styles.tagFilterText, { color: colors.secondaryText }]}>{t("只看 #")}{tag}</Text>
           <Feather name="x" size={14} color={colors.mutedText} />
         </Pressable>
       ) : null}
       {sync.e2eWarning ? (
         <Pressable onPress={sync.dismissE2eWarning} style={[styles.card, { backgroundColor: colors.panel }]}>
-          <Text style={[styles.cardText, { color: colors.text }]}>
-            有设备的同步数据没有加密或密钥不同，已跳过。请让所有设备使用同一把端到端密钥。
-          </Text>
-          <Text style={[styles.cardHint, { color: colors.mutedText }]}>轻点关闭</Text>
+          <Text style={[styles.cardText, { color: colors.text }]}>{t("有设备的同步数据没有加密或密钥不同，已跳过。请让所有设备使用同一把端到端密钥。")}</Text>
+          <Text style={[styles.cardHint, { color: colors.mutedText }]}>{t("轻点关闭")}</Text>
         </Pressable>
       ) : null}
       {unconfigured ? (
         <View style={[styles.card, { backgroundColor: colors.panel }]}>
-          <Text style={[styles.cardTitle, { color: colors.text }]}>未开启云端同步</Text>
-          <Text style={[styles.cardText, { color: colors.secondaryText }]}>
-            配置 WebDAV 后即可同步电脑剪贴板。
-          </Text>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>{t("未开启云端同步")}</Text>
+          <Text style={[styles.cardText, { color: colors.secondaryText }]}>{t("配置 WebDAV 后即可同步电脑剪贴板。")}</Text>
           <Pressable
             onPress={() => navigation.navigate('Settings', { screen: 'CloudSync', initial: false })}
             style={({ pressed }) => [styles.cardButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
           >
-            <Text style={[styles.cardButtonText, { color: colors.onAccent }]}>去设置</Text>
+            <Text style={[styles.cardButtonText, { color: colors.onAccent }]}>{t("去设置")}</Text>
           </Pressable>
         </View>
       ) : null}
     </View>
-  ), [colors, navigation, sections.length, statusLine, sync.dismissE2eWarning, sync.e2eWarning, tag, unconfigured]);
+  ), [language, colors, navigation, sections.length, statusLine, sync.dismissE2eWarning, sync.e2eWarning, tag, unconfigured]);
 
   const empty = useMemo(() => (
     firstLoad ? (
@@ -294,11 +293,11 @@ export default function HomeScreen({ navigation }: Props) {
     ) : (
       <View style={styles.empty}>
         <Text style={[styles.emptyText, { color: colors.mutedText }]}>
-          {isFiltering ? '没有找到匹配的记录' : unconfigured ? '' : '还没有记录，下拉刷新试试'}
+          {isFiltering ? t("没有找到匹配的记录") : unconfigured ? '' : t("还没有记录，下拉刷新试试")}
         </Text>
       </View>
     )
-  ), [colors.mutedText, firstLoad, isFiltering, unconfigured]);
+  ), [language, colors.mutedText, firstLoad, isFiltering, unconfigured]);
 
   const firstSectionKey = sections[0]?.key;
   const renderSectionHeader = useCallback(({ section }: { section: Section }) => (

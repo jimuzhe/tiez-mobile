@@ -1,3 +1,4 @@
+import { t } from '../i18n/core.ts';
 import { Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import packageJson from '../../package.json';
@@ -17,13 +18,17 @@ export interface ReleaseInfo {
   checksumSha256?: string;
 }
 
-const DEFAULT_UPDATE_ENDPOINT = 'https://tiez.name666.top/api/v1/latest-version';
+const DEFAULT_UPDATE_ENDPOINT = 'https://tiezapp.com/api/v1/latest-version';
 const REQUEST_TIMEOUT_MS = 12_000;
 const AUTO_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const LAST_AUTO_CHECK_KEY = 'tiez:last-auto-update-check';
 
 export const RELEASE_CHANNEL: ReleaseChannel =
   process.env.EXPO_PUBLIC_TIEZ_RELEASE_CHANNEL === 'beta' ? 'beta' : 'stable';
+
+// The App Store manages public iOS releases. The legacy endpoint can
+// respond with desktop manifests even when asked for an iOS release.
+export const USE_APP_STORE_UPDATES = Platform.OS === 'ios' && RELEASE_CHANNEL === 'stable';
 
 const UPDATE_ENDPOINT =
   process.env.EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT?.trim() || DEFAULT_UPDATE_ENDPOINT;
@@ -63,32 +68,35 @@ function buildUpdateUrl(currentVersion: string): string | null {
 }
 
 function isAllowedAppStoreUrl(parsedUrl: URL) {
-  if (parsedUrl.protocol === 'itms-apps:') return true;
-  if (parsedUrl.protocol !== 'https:') return false;
+  if (!['itms-apps:', 'https:'].includes(parsedUrl.protocol)) return false;
   const host = parsedUrl.hostname.toLowerCase();
   return host === 'apps.apple.com' || host === 'itunes.apple.com';
 }
 
 function parseReleaseInfo(payload: unknown): ReleaseInfo {
   if (!payload || typeof payload !== 'object') {
-    throw new Error('更新服务器返回了无效数据');
+    throw new Error(t("更新服务器返回了无效数据"));
   }
 
   const data = payload as Record<string, unknown>;
   const version = typeof data.version === 'string' ? data.version.trim() : '';
   const downloadUrl = typeof data.url === 'string' ? data.url.trim() : '';
   if (!version || !downloadUrl) {
-    throw new Error('更新信息缺少版本号或下载地址');
+    throw new Error(t("更新信息缺少版本号或下载地址"));
   }
 
   const parsedUrl = new URL(downloadUrl);
-  const target = typeof data.target === 'string' ? data.target : getUpdateTarget()?.target || Platform.OS;
+  const expected = getUpdateTarget()?.target;
+  const target = typeof data.target === 'string' ? data.target : expected || Platform.OS;
+  if (Platform.OS === 'ios' && target !== expected) {
+    throw new Error(t("更新信息与当前 iOS 渠道不匹配"));
+  }
   if (target === 'ios-app-store') {
     if (!isAllowedAppStoreUrl(parsedUrl)) {
-      throw new Error('App Store 更新地址无效');
+      throw new Error(t("App Store 更新地址无效"));
     }
   } else if (parsedUrl.protocol !== 'https:') {
-    throw new Error('更新下载地址不是 HTTPS');
+    throw new Error(t("更新下载地址不是 HTTPS"));
   }
 
   return {
@@ -114,7 +122,7 @@ export async function fetchLatestRelease(
 ): Promise<ReleaseInfo | null> {
   const requestUrl = buildUpdateUrl(currentVersion);
   if (!requestUrl) {
-    throw new Error(`暂不支持在 ${Platform.OS} 上检查原生应用更新`);
+    throw new Error(t("暂不支持在 {0} 上检查原生应用更新", Platform.OS));
   }
 
   const controller = new AbortController();
@@ -128,13 +136,13 @@ export async function fetchLatestRelease(
 
     if (response.status === 204) return null;
     if (!response.ok) {
-      throw new Error(`更新服务器请求失败（${response.status}）`);
+      throw new Error(t("更新服务器请求失败（{0}）", response.status));
     }
 
     return parseReleaseInfo(await response.json());
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error('检查更新超时，请稍后重试');
+      throw new Error(t("检查更新超时，请稍后重试"));
     }
     throw error;
   } finally {
@@ -153,27 +161,25 @@ export async function checkUpdate(manual = false): Promise<boolean> {
     if (!latestRelease) {
       if (manual) {
         showAlert(
-          '已经是最新版',
-          `当前为 ${RELEASE_CHANNEL === 'beta' ? 'Beta' : '正式'}通道 v${currentVersion}。`,
+          t("已经是最新版"),
+          t("当前为 {0}通道 v{1}。", RELEASE_CHANNEL === 'beta' ? 'Beta' : t("正式"), currentVersion),
         );
       }
       return true;
     }
 
-    const releaseType = latestRelease.channel === 'beta' ? 'Beta 测试版' : '正式版';
-    const importantText = latestRelease.important ? '\n\n这是一个重要更新。' : '';
+    const releaseType = latestRelease.channel === 'beta' ? t("Beta 测试版") : t("正式版");
+    const importantText = latestRelease.important ? t("\n\n这是一个重要更新。") : '';
     showAlert(
-      `🚀 发现${releaseType}`,
-      `最新版本：v${latestRelease.version}（当前：v${currentVersion}）\n\n更新说明：\n${
-        latestRelease.notes || '暂无更新说明'
-      }${importantText}`,
+      t("🚀 发现{0}", releaseType),
+      t("最新版本：v{0}（当前：v{1}）\n\n更新说明：\n{2}{3}", latestRelease.version, currentVersion, latestRelease.notes || t("暂无更新说明"), importantText),
       [
-        { text: '稍后再说', style: 'cancel' },
+        { text: t("稍后再说"), style: 'cancel' },
         {
-          text: Platform.OS === 'ios' ? '前往更新' : '立即下载',
+          text: Platform.OS === 'ios' ? t("前往更新") : t("立即下载"),
           onPress: () => {
             Linking.openURL(latestRelease.url).catch(() => {
-              showAlert('打开失败', '无法打开更新地址，请稍后重试。');
+              showAlert(t("打开失败"), t("无法打开更新地址，请稍后重试。"));
             });
           },
         },
@@ -185,8 +191,8 @@ export async function checkUpdate(manual = false): Promise<boolean> {
     // started shows the error.
     if (manual) {
       showAlert(
-        '检查失败',
-        error instanceof Error ? error.message : '无法连接到更新服务器，请检查网络。',
+        t("检查失败"),
+        error instanceof Error ? error.message : t("无法连接到更新服务器，请检查网络。"),
       );
     }
     return false;
@@ -194,7 +200,7 @@ export async function checkUpdate(manual = false): Promise<boolean> {
 }
 
 export async function checkForUpdatesOnLaunch(): Promise<void> {
-  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
+  if (USE_APP_STORE_UPDATES || (Platform.OS !== 'android' && Platform.OS !== 'ios')) return;
 
   try {
     const now = Date.now();

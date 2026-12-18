@@ -19,6 +19,16 @@ class TieZKeyboardModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("TieZKeyboard")
 
+    Function("preferredLanguages") {
+      context.resources.configuration.locales.toLanguageTags().split(",")
+    }
+    Function("getLanguage") {
+      context.getSharedPreferences("TieZ", Context.MODE_PRIVATE).getString("language", "system") ?: "system"
+    }
+    Function("setLanguage") { tag: String ->
+      context.getSharedPreferences("TieZ", Context.MODE_PRIVATE).edit().putString("language", tag).apply()
+    }
+
     // Android IME runs inside the same app sandbox, so shared storage is always available.
     AsyncFunction<String>("appGroupStatus") {
       "ok"

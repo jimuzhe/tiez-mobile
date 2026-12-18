@@ -1,3 +1,4 @@
+import { t } from '../../i18n/core.ts';
 // On-demand mounted camera/video capture modal for LAN transfer.
 // Mounted only while visible so CameraView & AVPlayer/ExoPlayer release cleanly on close.
 import { useEffect, useRef, useState } from 'react';
@@ -134,7 +135,7 @@ export default function CaptureCameraModal({ onClose, onConfirm }: Props) {
         }
       } catch (error) {
         resetRecording();
-        showAlert('录像失败', error instanceof Error ? error.message : '请稍后重试');
+        showAlert(t("录像失败"), error instanceof Error ? error.message : t("请稍后重试"));
       }
     }, 200);
 
@@ -193,7 +194,7 @@ export default function CaptureCameraModal({ onClose, onConfirm }: Props) {
       if (!photo?.uri) return;
       setDraft({ uri: photo.uri, kind: 'image', mimeType: 'image/jpeg', fileName: 'photo.jpg' });
     } catch {
-      showAlert('拍照失败', '请稍后重试');
+      showAlert(t("拍照失败"), t("请稍后重试"));
     }
   };
 
@@ -202,7 +203,7 @@ export default function CaptureCameraModal({ onClose, onConfirm }: Props) {
     didLongPressRef.current = true;
     const micPermission = await Camera.requestMicrophonePermissionsAsync();
     if (!micPermission.granted) {
-      showAlert('权限不足', '录制视频需要麦克风权限');
+      showAlert(t("权限不足"), t("录制视频需要麦克风权限"));
       didLongPressRef.current = false;
       return;
     }
@@ -262,7 +263,7 @@ export default function CaptureCameraModal({ onClose, onConfirm }: Props) {
             style={styles.closeBtn}
             onPress={draft ? () => { setDraft(null); setZoom(0); } : handleClose}
             accessibilityRole="button"
-            accessibilityLabel="关闭"
+            accessibilityLabel={t("关闭")}
           >
             <Feather name="x" size={26} color="#fff" />
           </TouchableOpacity>
@@ -277,14 +278,14 @@ export default function CaptureCameraModal({ onClose, onConfirm }: Props) {
         <View style={[styles.bottomBar, { bottom: Math.max(insets.bottom + 16, 28) }]}>
           {!draft ? (
             <>
-              <Text style={styles.hint}>{isRecording ? '松开结束录像' : '轻点拍照，长按录像'}</Text>
+              <Text style={styles.hint}>{isRecording ? t("松开结束录像") : t("轻点拍照，长按录像")}</Text>
               <View style={styles.actionRow}>
                 <TouchableOpacity
                   style={[styles.sideBtn, facing === 'front' && styles.sideBtnDisabled]}
                   onPress={() => { if (facing !== 'front') setFlash((p) => (p === 'on' ? 'off' : 'on')); }}
                   disabled={facing === 'front'}
                   accessibilityRole="button"
-                  accessibilityLabel="闪光灯"
+                  accessibilityLabel={t("闪光灯")}
                 >
                   <Feather
                     name={flash === 'on' ? 'zap' : 'zap-off'}
@@ -304,7 +305,7 @@ export default function CaptureCameraModal({ onClose, onConfirm }: Props) {
                   onPressOut={handlePressOut}
                   delayLongPress={220}
                   accessibilityRole="button"
-                  accessibilityLabel="拍照或长按录像"
+                  accessibilityLabel={t("拍照或长按录像")}
                   style={({ pressed }) => [styles.shutterOuter, pressed && !isRecording && styles.shutterPressed]}
                 >
                   <View style={[styles.shutterInner, isRecording && styles.shutterRecording]} />
@@ -314,28 +315,28 @@ export default function CaptureCameraModal({ onClose, onConfirm }: Props) {
                   onPress={() => { if (!isRecordingRef.current) setFacing((p) => (p === 'back' ? 'front' : 'back')); }}
                   disabled={isRecording}
                   accessibilityRole="button"
-                  accessibilityLabel="切换摄像头"
+                  accessibilityLabel={t("切换摄像头")}
                 >
                   <Feather name="refresh-cw" size={20} color="#fff" />
                 </TouchableOpacity>
               </View>
-              <Text style={styles.subHint}>双指缩放，录像最长 {MAX_VIDEO_DURATION_SECONDS} 秒</Text>
+              <Text style={styles.subHint}>{t("双指缩放，录像最长 {0} 秒", MAX_VIDEO_DURATION_SECONDS)}</Text>
             </>
           ) : (
             <>
-              <Text style={styles.hint}>{draft.kind === 'image' ? '确认发送这张照片' : '确认发送这段视频'}</Text>
+              <Text style={styles.hint}>{draft.kind === 'image' ? t("确认发送这张照片") : t("确认发送这段视频")}</Text>
               <View style={styles.confirmRow}>
                 <TouchableOpacity
                   style={[styles.confirmBtn, styles.cancelBtn]}
                   onPress={() => { setDraft(null); setZoom(0); }}
                 >
-                  <Text style={styles.cancelText}>重拍</Text>
+                  <Text style={styles.cancelText}>{t("重拍")}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.confirmBtn, styles.submitBtn]}
                   onPress={() => void onConfirm(draft)}
                 >
-                  <Text style={styles.submitText}>发送</Text>
+                  <Text style={styles.submitText}>{t("发送")}</Text>
                 </TouchableOpacity>
               </View>
             </>

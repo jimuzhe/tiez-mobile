@@ -17,7 +17,7 @@ const withAndroidTile = (config) => {
     mainApplication.service.push({
       $: {
         'android:name': '.TiezTileService',
-        'android:label': '一键同步',
+        'android:label': '@string/tiez_tile',
         'android:icon': '@mipmap/ic_launcher',
         'android:permission': 'android.permission.BIND_QUICK_SETTINGS_TILE',
         'android:exported': 'true',

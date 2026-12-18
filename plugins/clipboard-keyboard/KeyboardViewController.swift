@@ -1,6 +1,25 @@
 import ImageIO
 import UIKit
 
+private enum KeyboardLocale {
+  static let preferences = KeyboardHistory.resolvedAppGroup().flatMap { UserDefaults(suiteName: $0) }
+  static var language: String {
+    let tag = preferences?.string(forKey: "TieZLanguage") ?? "system"
+    return tag == "system" ? (Bundle.main.preferredLocalizations.first ?? "en") : tag
+  }
+  // iOS may list each language twice (Info.plist and the .lproj directory).
+  static let bundles = Dictionary(uniqueKeysWithValues: Set(Bundle.main.localizations).compactMap { code -> (String, Bundle)? in
+    guard let url = Bundle.main.url(forResource: code, withExtension: "lproj"),
+          let bundle = Bundle(url: url) else { return nil }
+    return (code, bundle)
+  })
+}
+
+private func localized(_ key: String) -> String {
+  let bundle = KeyboardLocale.bundles[KeyboardLocale.language] ?? Bundle.main
+  return bundle.localizedString(forKey: key, value: key, table: nil)
+}
+
 final class KeyboardViewController: UIInputViewController, UITableViewDataSource, UITableViewDelegate {
   private static let codeRegex = try? NSRegularExpression(
     pattern: #"^\s*[$>#]|[{};]|^\s*(npm|git|cd|sudo) "#
@@ -39,14 +58,15 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
       for: .normal
     )
     button.tintColor = KeyboardTheme.textPrimary
-    button.accessibilityLabel = "切换键盘"
+    button.accessibilityLabel = localized("切换键盘")
     button.backgroundColor = .clear
     button.isOpaque = false
     return button
   }()
-  private lazy var transferKey = IconKeyButton(symbol: "paperplane", pointSize: 16, accessibility: "文件传输，打开互传")
-  private lazy var refreshKey = IconKeyButton(symbol: "arrow.clockwise", pointSize: 16, accessibility: "立即刷新同步")
-  private lazy var deleteKey = IconKeyButton(symbol: "delete.left", pointSize: 18, accessibility: "删除")
+  private let symbols = UIStackView()
+  private let modeKey = UIButton(type: .system)
+  private lazy var refreshKey = IconKeyButton(symbol: "arrow.clockwise", pointSize: 16, accessibility: localized("立即刷新同步"))
+  private lazy var deleteKey = IconKeyButton(symbol: "delete.left", pointSize: 18, accessibility: localized("删除"))
 
   override func loadView() {
     // A keyboard-style input view that opts in to the system click sound
@@ -65,10 +85,14 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     // shows the keyboard list. Do not attach UIAction on this control.
     inputModeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
 
-    transferKey.accessibilityHint = "打开 TieZ 的互传页面"
-    transferKey.addAction(UIAction { [weak self] _ in self?.openTransfer() }, for: .touchUpInside)
+    modeKey.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+    modeKey.addAction(UIAction { [weak self] _ in
+      guard let self else { return }
+      self.feedback.key()
+      self.showSymbols(self.symbols.isHidden)
+    }, for: .touchUpInside)
 
-    refreshKey.accessibilityHint = "马上重新拉取剪贴板同步"
+    refreshKey.accessibilityHint = localized("马上重新拉取剪贴板同步")
     refreshKey.addAction(UIAction { [weak self] _ in
       self?.feedback.key()
       self?.refreshNow()
@@ -88,7 +112,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     status.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
     status.setContentCompressionResistancePriority(.required, for: .vertical)
 
-    let toolbar = UIStackView(arrangedSubviews: [inputModeButton, transferKey, refreshKey, status, deleteKey])
+    let toolbar = UIStackView(arrangedSubviews: [inputModeButton, modeKey, refreshKey, status, deleteKey])
     toolbar.axis = .horizontal
     toolbar.alignment = .fill
     toolbar.spacing = 4
@@ -98,7 +122,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
     NSLayoutConstraint.activate([
       inputModeButton.widthAnchor.constraint(equalToConstant: 38),
-      transferKey.widthAnchor.constraint(equalToConstant: 38),
+      modeKey.widthAnchor.constraint(greaterThanOrEqualToConstant: 48),
       refreshKey.widthAnchor.constraint(equalToConstant: 38),
       deleteKey.widthAnchor.constraint(equalToConstant: 44),
     ])
@@ -111,6 +135,10 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     history.backgroundColor = .clear
     history.isOpaque = false
     history.addSubview(table)
+    history.addSubview(symbols)
+    configureSymbols()
+    pin(symbols, to: history, inset: 6)
+    showSymbols(false)
 
     table.backgroundColor = .clear
     table.isOpaque = false
@@ -154,9 +182,19 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
+    inputModeButton.accessibilityLabel = localized("切换键盘")
+    refreshKey.accessibilityLabel = localized("立即刷新同步")
+    refreshKey.accessibilityHint = localized("马上重新拉取剪贴板同步")
+    deleteKey.accessibilityLabel = localized("删除")
+    for case let row as UIStackView in symbols.arrangedSubviews {
+      for case let key as UIButton in row.arrangedSubviews where key.tag == 32 {
+        key.setTitle(localized("空格"), for: .normal)
+      }
+    }
     refreshStatus = nil
     clearCopyStatus()
     showHistory(try? KeyboardHistory.read())
+    showSymbols(items.isEmpty)
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -232,38 +270,39 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     deleteTimer = nil
   }
 
-  /// Leaves the keyboard and opens TieZ on the 互传 tab.
-  private func openTransfer() {
-    feedback.key()
-    guard hasFullAccess else {
-      showTemporaryStatus("需开启完全访问", color: KeyboardTheme.textSecondary)
-      return
-    }
-    guard let url = URL(string: "tiez://scanner") else { return }
-    // `extensionContext.open` often no-ops from a keyboard. Prefer the
-    // responder-chain `openURL:` that reaches UIApplication.
-    if openHostApp(url) { return }
-    extensionContext?.open(url) { [weak self] opened in
-      DispatchQueue.main.async {
-        guard let self else { return }
-        if opened { return }
-        self.feedback.failure()
-        self.showTemporaryStatus("无法打开 TieZ", color: KeyboardTheme.textSecondary)
+  // Always available, including on a fresh install without a shared history.
+  private func configureSymbols() {
+    symbols.axis = .vertical
+    symbols.distribution = .fillEqually
+    symbols.spacing = 6
+    for keys in ["12345", "67890", "，。？！、", "@./-_", "：；（） "] {
+      let row = UIStackView()
+      row.distribution = .fillEqually
+      row.spacing = 6
+      for character in keys {
+        let text = String(character)
+        let key = UIButton(type: .system)
+        if text == " " { key.tag = 32 }
+        key.setTitle(text == " " ? localized("空格") : text, for: .normal)
+        key.titleLabel?.font = KeyboardTheme.body
+        key.tintColor = KeyboardTheme.textPrimary
+        key.backgroundColor = KeyboardTheme.fill
+        key.layer.cornerRadius = 6
+        key.addAction(UIAction { [weak self] _ in
+          self?.feedback.key()
+          self?.textDocumentProxy.insertText(text)
+        }, for: .touchUpInside)
+        row.addArrangedSubview(key)
       }
+      symbols.addArrangedSubview(row)
     }
   }
 
-  @discardableResult
-  private func openHostApp(_ url: URL) -> Bool {
-    var responder: UIResponder? = self
-    while let current = responder {
-      if let application = current as? UIApplication {
-        application.open(url, options: [:], completionHandler: nil)
-        return true
-      }
-      responder = current.next
-    }
-    return false
+  private func showSymbols(_ visible: Bool) {
+    symbols.isHidden = !visible
+    table.isHidden = visible
+    modeKey.setTitle(visible ? localized("记录") : "123", for: .normal)
+    modeKey.accessibilityLabel = visible ? localized("查看剪贴板记录") : localized("输入数字和符号")
   }
 
   private func showHistory(_ history: KeyboardHistory?) {
@@ -271,15 +310,15 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     items = remote?.items ?? history?.items ?? []
     updatedAt = remote?.fetchedAt ?? history?.updatedAt
     if history == nil {
-      emptyMessage.show("还没有开启键盘历史", "在 TieZ 的「设置 → 键盘」里打开", symbol: "keyboard")
+      emptyMessage.show(localized("还没有开启键盘历史"), localized("在 TieZ 的「设置 → 键盘」里打开"), symbol: "keyboard")
     } else if history?.connectionID == nil {
-      emptyMessage.show("还没有记录", "在 TieZ 设置里开启「键盘自动拉取」，或打开 TieZ 记录页拉取一次", symbol: "arrow.triangle.2.circlepath")
+      emptyMessage.show(localized("还没有记录"), localized("在 TieZ 设置里开启「键盘自动拉取」，或打开 TieZ 记录页拉取一次"), symbol: "arrow.triangle.2.circlepath")
     } else if !hasFullAccess {
-      emptyMessage.show("需要「允许完全访问」", "在系统设置 → 通用 → 键盘 → 键盘 → TieZ → 剪贴板中打开，才能从 WebDAV 拉取", symbol: "lock.shield")
-    } else if refreshStatus != nil, refreshStatus != "同步中…" {
-      emptyMessage.show("暂时连不上 WebDAV", "检查网络后点上方刷新重试", symbol: "wifi.exclamationmark")
+      emptyMessage.show(localized("需要「允许完全访问」"), localized("在系统设置 → 通用 → 键盘 → 键盘 → TieZ → 剪贴板中打开，才能从 WebDAV 拉取"), symbol: "lock.shield")
+    } else if refreshStatus != nil, refreshStatus != localized("同步中…") {
+      emptyMessage.show(localized("暂时连不上 WebDAV"), localized("检查网络后点上方刷新重试"), symbol: "wifi.exclamationmark")
     } else {
-      emptyMessage.show("暂无已同步的记录", "电脑上复制的内容会出现在这里", symbol: "doc.on.clipboard")
+      emptyMessage.show(localized("暂无已同步的记录"), localized("电脑上复制的内容会出现在这里"), symbol: "doc.on.clipboard")
     }
     table.backgroundView = items.isEmpty ? emptyMessage : nil
     table.refreshControl?.isEnabled = history?.connectionID != nil && hasFullAccess
@@ -305,18 +344,18 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
       refreshStatus = nil
       if manual {
         if storedHistory?.connectionID == nil {
-          showTemporaryStatus("请先在 App 配置同步", color: KeyboardTheme.textSecondary)
+          showTemporaryStatus(localized("请先在 App 配置同步"), color: KeyboardTheme.textSecondary)
         } else {
-          showTemporaryStatus("需开启完全访问", color: KeyboardTheme.textSecondary)
+          showTemporaryStatus(localized("需开启完全访问"), color: KeyboardTheme.textSecondary)
         }
       } else if storedHistory?.connectionID != nil {
-        refreshStatus = "需开启完全访问"
+        refreshStatus = localized("离线")
       }
       showHistory(storedHistory)
       return
     }
 
-    refreshStatus = "同步中…"
+    refreshStatus = localized("同步中…")
     refreshKey.setLoading(true)
     updatePanel()
     let generation = refreshGeneration
@@ -337,7 +376,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         succeeded = true
       } catch {
         guard !Task.isCancelled else { return }
-        refreshStatus = "同步失败"
+        refreshStatus = localized("同步失败")
         feedback.failure()
       }
       guard generation == refreshGeneration else { return }
@@ -346,7 +385,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
       table.refreshControl?.endRefreshing()
       showHistory(try? KeyboardHistory.read())
       if succeeded, manual {
-        showTemporaryStatus("已同步", color: KeyboardTheme.success, duration: 1_200_000_000)
+        showTemporaryStatus(localized("已同步"), color: KeyboardTheme.success, duration: 1_200_000_000)
       }
     }
   }
@@ -385,7 +424,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
       status.text = refreshStatus
       status.textColor = KeyboardTheme.textSecondary
     } else if let updatedAt {
-      status.text = updatedAt.formatted(.relative(presentation: .named))
+      status.text = updatedAt.formatted(.relative(presentation: .named).locale(Locale(identifier: KeyboardLocale.language)))
       status.textColor = KeyboardTheme.textSecondary
     } else {
       status.text = "TieZ"
@@ -409,9 +448,9 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     let cell = tableView.dequeueReusableCell(withIdentifier: HistoryCell.id, for: indexPath) as! HistoryCell
     let item = items[indexPath.row]
     let time = item.timestamp.map {
-      Date(timeIntervalSince1970: $0 / 1000).formatted(.relative(presentation: .named))
+      Date(timeIntervalSince1970: $0 / 1000).formatted(.relative(presentation: .named).locale(Locale(identifier: KeyboardLocale.language)))
     }
-    let pinTag: String? = item.isPinned == true ? "已固定" : nil
+    let pinTag: String? = item.isPinned == true ? localized("已固定") : nil
     let displaySource = item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       ? (item.preview ?? "")
       : item.text
@@ -433,8 +472,8 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
     switch item.kind {
     case .image:
-      cell.title.text = "图片"
-      cell.meta.text = [pinTag, "点按复制后粘贴", time].compactMap { $0 }.joined(separator: " · ")
+      cell.title.text = localized("图片")
+      cell.meta.text = [pinTag, localized("点按复制后粘贴"), time].compactMap { $0 }.joined(separator: " · ")
       cell.meta.isHidden = false
       if let image = cachedThumbnail(for: item) {
         cell.thumb.image = image
@@ -443,16 +482,16 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         cell.imagePlaceholder.isHidden = false
         loadThumbnailAsync(for: item)
       }
-      cell.accessibilityHint = "复制图片，再在输入框粘贴"
+      cell.accessibilityHint = localized("复制图片，再在输入框粘贴")
     case .text, .richText:
-      cell.title.text = text.isEmpty ? "带格式内容" : text
+      cell.title.text = text.isEmpty ? localized("带格式内容") : text
       let kindTag: String? = item.text.isEmpty
-        ? (item.kind == .richText ? "长富文本" : "长文本")
-        : (looksLikeCode ? "代码" : (item.kind == .richText ? "富文本" : nil))
+        ? (item.kind == .richText ? localized("长富文本") : localized("长文本"))
+        : (looksLikeCode ? localized("代码") : (item.kind == .richText ? localized("富文本") : nil))
       let metaText = [pinTag, kindTag, time].compactMap { $0 }.joined(separator: " · ")
       cell.meta.text = metaText
       cell.meta.isHidden = metaText.isEmpty
-      cell.accessibilityHint = "插入到当前输入框"
+      cell.accessibilityHint = localized("插入到当前输入框")
     }
     cell.accessibilityTraits.insert(.button)
     return cell
@@ -529,7 +568,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     if item.kind != .image, !item.text.isEmpty {
       textDocumentProxy.insertText(item.text)
       feedback.success()
-      showTemporaryStatus("已输入", color: KeyboardTheme.success, duration: 1_100_000_000)
+      showTemporaryStatus(localized("已输入"), color: KeyboardTheme.success, duration: 1_100_000_000)
     } else {
       copy(item, history: history)
     }
@@ -541,16 +580,16 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
   private func copy(_ item: KeyboardClipboardItem, history: KeyboardHistory) {
     guard hasFullAccess else {
-      showTemporaryStatus("请开启完全访问", color: KeyboardTheme.textSecondary)
+      showTemporaryStatus(localized("请开启完全访问"), color: KeyboardTheme.textSecondary)
       return
     }
     let inline = item.kind == .image ? item.image : item.html
     let hasContentBlob = item.kind != .image && !(item.contentBlobHash ?? "").isEmpty
     guard inline != nil || history.connectionID != nil else {
-      showTemporaryStatus("请开启键盘自动拉取", color: KeyboardTheme.textSecondary)
+      showTemporaryStatus(localized("请开启键盘自动拉取"), color: KeyboardTheme.textSecondary)
       return
     }
-    copyStatus = item.kind == .image ? "准备图片…" : "准备内容…"
+    copyStatus = item.kind == .image ? localized("准备图片…") : localized("准备内容…")
     copyStatusColor = KeyboardTheme.textSecondary
     updatePanel()
     copyTask = Task { [weak self] in
@@ -566,9 +605,9 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
              contains(item, in: current) {
             textDocumentProxy.insertText(plain)
             feedback.success()
-            showTemporaryStatus("已输入", color: KeyboardTheme.success, duration: 1_100_000_000)
+            showTemporaryStatus(localized("已输入"), color: KeyboardTheme.success, duration: 1_100_000_000)
           } else {
-            showTemporaryStatus("记录已更新", color: KeyboardTheme.textSecondary)
+            showTemporaryStatus(localized("记录已更新"), color: KeyboardTheme.textSecondary)
             showHistory(try? KeyboardHistory.read())
           }
           copyTask = nil
@@ -589,20 +628,20 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
            hasFullAccess, contains(item, in: current) {
           UIPasteboard.general.setItems([values], options: [.localOnly: true])
           feedback.success()
-          showTemporaryStatus("已复制，请粘贴", color: KeyboardTheme.accent, duration: 2_400_000_000)
-          UIAccessibility.post(notification: .announcement, argument: "已复制，在输入框粘贴")
+          showTemporaryStatus(localized("已复制，请粘贴"), color: KeyboardTheme.accent, duration: 2_400_000_000)
+          UIAccessibility.post(notification: .announcement, argument: localized("已复制，在输入框粘贴"))
         } else {
-          showTemporaryStatus("记录已更新", color: KeyboardTheme.textSecondary)
+          showTemporaryStatus(localized("记录已更新"), color: KeyboardTheme.textSecondary)
           showHistory(try? KeyboardHistory.read())
         }
       } catch KeyboardWebDAVError.assetTooLarge {
         guard !Task.isCancelled else { return }
         feedback.failure()
-        showTemporaryStatus("内容过大", color: KeyboardTheme.textSecondary)
+        showTemporaryStatus(localized("内容过大"), color: KeyboardTheme.textSecondary)
       } catch {
         guard !Task.isCancelled else { return }
         feedback.failure()
-        showTemporaryStatus("复制失败", color: KeyboardTheme.textSecondary)
+        showTemporaryStatus(localized("复制失败"), color: KeyboardTheme.textSecondary)
       }
       copyTask = nil
     }

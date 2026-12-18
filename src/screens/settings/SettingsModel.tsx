@@ -1,3 +1,5 @@
+import { useLanguage } from '../../i18n/language';
+import { t } from '../../i18n/core.ts';
 // Authoritative persisted state and actions shared by the settings pages.
 // Form sub-pages keep their own local drafts and commit patches via `savePatch`,
 // so leaving a sub-page without saving never leaves dirty state behind.
@@ -37,6 +39,7 @@ import { showAlert } from '../../components/AppDialog';
 export type ConfigScanKind = 'mqtt' | 'webdav';
 
 function useSettingsState() {
+  const language = useLanguage();
   const { triggerHaptic } = useHaptics();
   const [syncSettings, setSyncSettings] = useState<MobileSyncSettings | null>(null);
   const syncSettingsRef = useRef<MobileSyncSettings | null>(null);
@@ -132,7 +135,7 @@ function useSettingsState() {
     const current = syncSettingsRef.current ?? await loadMobileSyncSettings();
     const next: MobileSyncSettings = { ...current, ...patch };
     if (patch.e2eKey !== undefined && next.e2eKey.trim() && !parseE2eKey(next.e2eKey)) {
-      showAlert('密钥无效', '端到端加密密钥不正确，请重新扫码或从电脑端复制。');
+      showAlert(t("密钥无效"), t("端到端加密密钥不正确，请重新扫码或从电脑端复制。"));
       return false;
     }
     await persist(next);
@@ -163,30 +166,30 @@ function useSettingsState() {
     const parsed = parseTiezConfigQr(data);
     const { next, warnings } = applyConfigQrToSettings(current, parsed);
     await persist(next);
-    const warningText = warnings.length > 0 ? `\n\n注意：${warnings.join(' ')}` : '';
-    showAlert('导入成功', `${parsed.kind === 'mqtt' ? 'MQTT' : 'WebDAV'} 配置已填入并保存。${warningText}`);
+    const warningText = warnings.length > 0 ? t("\n\n注意：{0}", warnings.join(' ')) : '';
+    showAlert(t("导入成功"), t("{0} 配置已填入并保存。{1}", parsed.kind === 'mqtt' ? 'MQTT' : 'WebDAV', warningText));
     return parsed.kind;
   }, [persist]);
 
   const clearCache = useCallback(() => {
     showAlert(
-      '清理本地缓存',
+      t("清理本地缓存"),
       keyboardClipboardAvailable
-        ? '会清空手机端的 WebDAV 缓存、本地媒体缓存和键盘历史，并保留同步配置。'
-        : '会清空手机端已缓存的 WebDAV 拉取记录、增量游标和本地媒体缓存，并保留你的同步配置。',
+        ? t("会清空手机端的 WebDAV 缓存、本地媒体缓存和键盘历史，并保留同步配置。")
+        : t("会清空手机端已缓存的 WebDAV 拉取记录、增量游标和本地媒体缓存，并保留你的同步配置。"),
       [
-        { text: '取消', style: 'cancel' },
+        { text: t("取消"), style: 'cancel' },
         {
-          text: '清理',
+          text: t("清理"),
           style: 'destructive',
           onPress: async () => {
             triggerHaptic(5);
             try {
               await clearLocalSyncCache();
               await refreshCacheSize();
-              showAlert('清理成功', '本地同步缓存已清空');
+              showAlert(t("清理成功"), t("本地同步缓存已清空"));
             } catch (error) {
-              showAlert('清理失败', error instanceof Error ? error.message : '清理缓存失败');
+              showAlert(t("清理失败"), error instanceof Error ? error.message : t("清理缓存失败"));
             }
           },
         },
@@ -210,11 +213,11 @@ function useSettingsState() {
       const groupStatus = Platform.OS === 'ios' ? await keyboardAppGroupStatus() : 'ok';
       if (Platform.OS === 'ios' && groupStatus !== 'ok') {
         showAlert(
-          '无法开启键盘历史',
-          '当前安装包签名未包含 App Group 权限，TieZ 和键盘无法共享记录。\n\n免费 Apple ID 自签不支持 App Group，请使用带 App Group 权限的证书重新签名（主应用和「剪贴板」键盘需使用同一 App Group），或通过巨魔安装。',
+          t("无法开启键盘历史"),
+          t("当前版本缺少 App Group 权限，请安装主应用与键盘使用同一 App Group 签名的版本。"),
         );
       } else {
-        showAlert('键盘历史设置失败', error instanceof Error && error.message ? error.message : '请重新打开 TieZ 后再试一次。');
+        showAlert(t("键盘历史设置失败"), error instanceof Error && error.message ? error.message : t("请重新打开 TieZ 后再试一次。"));
       }
       return false;
     } finally {
@@ -235,7 +238,7 @@ function useSettingsState() {
   const openSystemKeyboardSettings = useCallback(() => {
     triggerHaptic();
     openAndroidKeyboardSettings().catch(() => {
-      showAlert('无法打开系统设置', '请手动前往系统「语言与输入法」开启「TieZ 剪贴板」。');
+      showAlert(t("无法打开系统设置"), t("请手动前往系统「语言与输入法」开启「TieZ 剪贴板」。"));
     });
   }, [triggerHaptic]);
 
@@ -245,7 +248,7 @@ function useSettingsState() {
       await setKeyboardAutoRefresh(enabled);
       setKeyboardAutoRefreshState(await isKeyboardAutoRefreshEnabled());
     } catch (error) {
-      showAlert('键盘自动拉取设置失败', error instanceof Error ? error.message : '请确认已保存 WebDAV 配置。');
+      showAlert(t("键盘自动拉取设置失败"), error instanceof Error ? error.message : t("请确认已保存 WebDAV 配置。"));
     } finally {
       setIsTogglingKeyboard(false);
     }
@@ -265,23 +268,23 @@ function useSettingsState() {
   const openFeedback = useCallback(() => {
     triggerHaptic(5);
     const qqGroup = '1038547261';
-    showAlert('意见反馈与交流', `欢迎加入我们的 QQ 交流群：\n${qqGroup}\n\n你可以在群内反馈问题、提出建议或是获取最新动态。`, [
-      { text: '取消', style: 'cancel' },
+    showAlert(t("意见反馈与交流"), t("欢迎加入我们的 QQ 交流群：\n{0}\n\n你可以在群内反馈问题、提出建议或是获取最新动态。", qqGroup), [
+      { text: t("取消"), style: 'cancel' },
       {
-        text: '复制群号',
+        text: t("复制群号"),
         onPress: async () => {
           await Clipboard.setStringAsync(qqGroup);
           triggerHaptic(2);
-          showAlert('已复制', '群号已复制到剪贴板，快去 QQ 搜索加入吧！');
+          showAlert(t("已复制"), t("群号已复制到剪贴板，快去 QQ 搜索加入吧！"));
         },
       },
       {
-        text: '立即加入',
+        text: t("立即加入"),
         onPress: () => {
           const url = `mqqapi://card/show_pslcard?src_type=internal&version=1&uin=${qqGroup}&card_type=group&source=qrcode`;
           Linking.canOpenURL(url).then((supported) => {
             if (supported) Linking.openURL(url);
-            else showAlert('未安装 QQ', '请先安装手机 QQ 或手动搜索群号加入。');
+            else showAlert(t("未安装 QQ"), t("请先安装手机 QQ 或手动搜索群号加入。"));
           });
         },
       },
@@ -291,8 +294,8 @@ function useSettingsState() {
   const cloudSyncSummary = useMemo(() => {
     if (!syncSettings) return '';
     const parts = [isWebDavConfigured(syncSettings) && 'WebDAV', isMqttConfigured(syncSettings) && 'MQTT'].filter(Boolean);
-    return parts.length ? parts.join(' + ') : '未设置';
-  }, [syncSettings]);
+    return parts.length ? parts.join(' + ') : t("未设置");
+  }, [language, syncSettings]);
 
   return useMemo(() => ({
     syncSettings,
@@ -353,6 +356,7 @@ type SettingsModel = ReturnType<typeof useSettingsState>;
 const SettingsContext = createContext<SettingsModel | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
+  useLanguage();
   const model = useSettingsState();
   return <SettingsContext.Provider value={model}>{children}</SettingsContext.Provider>;
 }

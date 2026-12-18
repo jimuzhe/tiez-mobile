@@ -1,3 +1,5 @@
+import { useLanguage } from '../../i18n/language';
+import { t } from '../../i18n/core.ts';
 import { memo } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
@@ -17,6 +19,7 @@ type Props = {
 
 /** One row of an inset grouped list: content, then "来源 · 时间 · #标签". */
 function RecordRow({ record, isFirst, isLast, activeTag, onPress, onLongPress, onTagPress }: Props) {
+  useLanguage();
   const { colors } = useTheme();
   const relativeTime = useRelativeTime(record.timestamp);
   const showThumb = record.kind === 'image' && isImageUri(record.content);
@@ -37,7 +40,7 @@ function RecordRow({ record, isFirst, isLast, activeTag, onPress, onLongPress, o
         delayLongPress={350}
         android_ripple={{ color: colors.fill }}
         accessibilityRole="button"
-        accessibilityHint="轻点复制，长按查看详情"
+        accessibilityHint={t("轻点复制，长按查看详情")}
         style={({ pressed }) => [styles.row, pressed && Platform.OS === 'ios' && { backgroundColor: colors.fill }]}
       >
         <View style={[styles.inner, !isFirst && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line }]}>
@@ -55,7 +58,7 @@ function RecordRow({ record, isFirst, isLast, activeTag, onPress, onLongPress, o
                   key={tag}
                   onPress={() => onTagPress(tag)}
                   accessibilityRole="button"
-                  accessibilityLabel={`只看标签 ${tag}`}
+                  accessibilityLabel={t("只看标签 {0}", tag)}
                   style={activeTag === tag ? { color: colors.text, fontWeight: '600' } : undefined}
                 >
                   {` · #${tag}`}

@@ -1,0 +1,18 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Scan QR codes, take photos and record videos to send.",
+    "NSMicrophoneUsageDescription": "Record audio with videos you send.",
+    "NSPhotoLibraryUsageDescription": "Select photos and videos to send.",
+    "NSPhotoLibraryAddUsageDescription": "Save images from TieZ to Photos.",
+    "NSLocalNetworkUsageDescription": "Connect to a computer on your network to transfer clips and files, or access your local sync server.",
+    "TieZSync": "Sync now",
+    "TieZTransfer": "Transfer"
+  },
+  "android": {
+    "tiez_shortcut_sync_short": "Sync now",
+    "tiez_shortcut_sync_long": "Sync now",
+    "tiez_shortcut_scanner_short": "Transfer",
+    "tiez_shortcut_scanner_long": "Transfer",
+    "tiez_tile": "Sync now"
+  }
+}

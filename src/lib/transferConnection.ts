@@ -1,3 +1,4 @@
+import { t } from '../i18n/core.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { parseLanKey } from './lanSealCore';
@@ -14,7 +15,7 @@ const STORED_TRANSFER_CONNECTION_KEY = 'lastDeviceIp';
 export function parseTransferConnection(rawValue: string): TransferConnection {
   const value = rawValue.trim();
   if (!value) {
-    throw new Error('连接地址为空');
+    throw new Error(t("连接地址为空"));
   }
 
   const withProtocol = /^[a-z][a-z0-9+.-]*:\/\//i.test(value)
@@ -22,10 +23,10 @@ export function parseTransferConnection(rawValue: string): TransferConnection {
     : `http://${value}`;
   const parsed = new URL(withProtocol);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('不支持的连接协议');
+    throw new Error(t("不支持的连接协议"));
   }
   if (!parsed.hostname || !parsed.port) {
-    throw new Error('连接地址缺少设备 IP 或端口');
+    throw new Error(t("连接地址缺少设备 IP 或端口"));
   }
 
   return {
@@ -39,9 +40,9 @@ export function parseTransferConnection(rawValue: string): TransferConnection {
 export function transferDeviceLabel(rawValue: string) {
   try {
     const host = new URL(parseTransferConnection(rawValue).baseUrl).hostname;
-    return `电脑 ${host}`;
+    return t("电脑 {0}", host);
   } catch {
-    return '电脑';
+    return t("电脑");
   }
 }
 

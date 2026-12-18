@@ -1,0 +1,31 @@
+{
+  "title": "TieZ for iOS Privacy Policy",
+  "date": "December 16, 2026",
+  "contact": "tiez@name666.top",
+  "sections": [
+    {
+      "heading": "Clipboard and local history",
+      "body": "TieZ requires no account. When you open, return to or refresh History, TieZ checks for new text on the clipboard. If permitted, it reads the text for previewing and sending. You can deny paste access. Upload clipboard on launch is off by default. If you enable it, text on your clipboard when you launch TieZ may be sent automatically to your connected computer or configured sync service. Be careful with passwords and other sensitive information."
+    },
+    {
+      "heading": "Sync and transfers",
+      "body": "Text, photos, videos and files you choose to send go to the paired computer. If you set up cloud sync, TieZ exchanges content, sync times and device identifiers with your chosen WebDAV or MQTT service according to your settings. The provider may see your network address, account details and content without end-to-end encryption. Use trusted devices and services and prefer encrypted connections. Your settings and the provider’s privacy policy determine how it handles and retains data."
+    },
+    {
+      "heading": "Optional clipboard keyboard",
+      "body": "Enabling clipboard history shares recent clips locally between TieZ and its keyboard. Setting up WebDAV enables keyboard auto-refresh by default. Connection details and any existing sync key are stored in the shared keychain. With Full Access, the keyboard can fetch clips from your WebDAV server and copy images or rich text to the system clipboard. Numbers and symbols work offline without Full Access. The keyboard does not log or upload keystrokes from other apps."
+    },
+    {
+      "heading": "Camera, microphone, photos and local network",
+      "body": "The camera scans pairing and setup codes and captures photos and videos to send. The microphone records video sound. Photo access lets you select or save media. Local network access connects to your computer or local sync service. You can revoke each permission in Settings and keep using unrelated features."
+    },
+    {
+      "heading": "Updates and feedback",
+      "body": "Apple manages updates for the App Store release. Automatic and manual update checks in beta builds send the platform, version and channel to tiezapp.com. The server also sees your IP address. Update requests contain no clipboard content. TieZ includes no advertising or cross-app tracking. External sites and services such as our website, GitHub and QQ have their own privacy policies. Please leave passwords, keys and private clips out of feedback."
+    },
+    {
+      "heading": "Retention and deletion",
+      "body": "TieZ keeps up to 20 recently sent texts locally, replacing older entries. Clear local cache in Settings removes sync caches, cached media and keyboard history but keeps sent history and sync settings. Turn off keyboard history to remove the shared clips and connection details. Clear and save sync settings to remove credentials. Disconnect in Transfer to remove pairing. Uninstalling deletes local app data, but keychain items may remain. Clear your settings first. Delete copies on other devices, computers and servers separately."
+    }
+  ]
+}

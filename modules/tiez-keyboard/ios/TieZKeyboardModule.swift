@@ -6,6 +6,19 @@ public final class TieZKeyboardModule: Module {
   public func definition() -> ModuleDefinition {
     Name("TieZKeyboard")
 
+    Function("preferredLanguages") { () -> [String] in
+      Locale.preferredLanguages
+    }
+    Function("getLanguage") { () -> String in
+      UserDefaults.standard.string(forKey: "TieZLanguage") ?? "system"
+    }
+    Function("setLanguage") { (tag: String) in
+      UserDefaults.standard.set(tag, forKey: "TieZLanguage")
+      if let group = KeyboardHistory.resolvedAppGroup() {
+        UserDefaults(suiteName: group)?.set(tag, forKey: "TieZLanguage")
+      }
+    }
+
     // Why keyboard history can't be stored, if it can't: "ok", "missingConfig"
     // (the app's Info.plist has no group name) or "unavailable" (the build
     // isn't signed with that App Group, so iOS gives no shared folder).

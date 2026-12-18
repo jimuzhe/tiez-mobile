@@ -1,3 +1,5 @@
+import { useLanguage } from '../../i18n/language';
+import { t } from '../../i18n/core.ts';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Platform } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
@@ -7,6 +9,7 @@ import SettingsHome from './SettingsHome';
 import CloudSyncSettings from './CloudSyncSettings';
 import EncryptionSettings from './EncryptionSettings';
 import AboutSettings from './AboutSettings';
+import PrivacySettings from './PrivacySettings';
 import KeyboardGuide from './KeyboardGuide';
 
 export type SettingsStackParamList = {
@@ -15,6 +18,7 @@ export type SettingsStackParamList = {
   EncryptionSettings: undefined;
   AboutSettings: undefined;
   KeyboardGuide: undefined;
+  Privacy: undefined;
 };
 
 const Stack = createNativeStackNavigator<SettingsStackParamList>();
@@ -22,6 +26,7 @@ const CLASSIC_IOS = Platform.OS === 'ios' && !HAS_LIQUID_GLASS;
 
 /** 设置 tab: large native title on the list, standard headers on sub-pages. */
 export default function SettingsStack() {
+  useLanguage();
   const { colors } = useTheme();
   return (
     <SettingsProvider>
@@ -45,14 +50,15 @@ export default function SettingsStack() {
           component={SettingsHome}
           options={
             Platform.OS === 'android'
-              ? { title: '设置', headerShown: false }
-              : { title: '设置', headerLargeTitle: true }
+              ? { title: t("设置"), headerShown: false }
+              : { title: t("设置"), headerLargeTitle: true }
           }
         />
-        <Stack.Screen name="CloudSync" component={CloudSyncSettings} options={{ title: '云端同步' }} />
-        <Stack.Screen name="EncryptionSettings" component={EncryptionSettings} options={{ title: '端到端加密' }} />
-        <Stack.Screen name="AboutSettings" component={AboutSettings} options={{ title: '关于 TieZ' }} />
-        <Stack.Screen name="KeyboardGuide" component={KeyboardGuide} options={{ title: '添加键盘引导' }} />
+        <Stack.Screen name="CloudSync" component={CloudSyncSettings} options={{ title: t("云端同步") }} />
+        <Stack.Screen name="EncryptionSettings" component={EncryptionSettings} options={{ title: t("端到端加密") }} />
+        <Stack.Screen name="AboutSettings" component={AboutSettings} options={{ title: t("关于 TieZ") }} />
+        <Stack.Screen name="Privacy" component={PrivacySettings} options={{ title: t("隐私政策") }} />
+        <Stack.Screen name="KeyboardGuide" component={KeyboardGuide} options={{ title: t("添加键盘引导") }} />
       </Stack.Navigator>
     </SettingsProvider>
   );

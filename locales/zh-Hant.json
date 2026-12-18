@@ -1,0 +1,18 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "允許 TieZ 使用相機進行掃碼、拍照和錄影。",
+    "NSMicrophoneUsageDescription": "允許 TieZ 使用麥克風錄製影片聲音。",
+    "NSPhotoLibraryUsageDescription": "允許 TieZ 存取照片以選擇和傳送圖片。",
+    "NSPhotoLibraryAddUsageDescription": "允許 TieZ 將圖片儲存到系統照片。",
+    "NSLocalNetworkUsageDescription": "連線同一區域網路的電腦互傳文字、圖片和檔案，或存取你設定的本地同步伺服器。",
+    "TieZSync": "立即同步",
+    "TieZTransfer": "互傳"
+  },
+  "android": {
+    "tiez_shortcut_sync_short": "立即同步",
+    "tiez_shortcut_sync_long": "立即同步",
+    "tiez_shortcut_scanner_short": "互傳",
+    "tiez_shortcut_scanner_long": "互傳",
+    "tiez_tile": "立即同步"
+  }
+}

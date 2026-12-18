@@ -1,3 +1,4 @@
+import { useLanguage } from '../../i18n/language';
 import { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 import KeyboardSetupSteps from '../../components/KeyboardSetupSteps';
@@ -6,6 +7,7 @@ import { SettingsPage } from './ui';
 
 /** 添加键盘引导：复用首次启动的精简两步引导，并与设置状态保持同步。 */
 export default function KeyboardGuide() {
+  useLanguage();
   const s = useSettings();
 
   const handlePrepareKeyboard = useCallback(async () => {

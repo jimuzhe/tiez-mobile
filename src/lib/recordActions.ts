@@ -1,3 +1,4 @@
+import { t } from '../i18n/core.ts';
 // Copy and save actions for a record, shared by the list and the detail sheet.
 import * as Clipboard from 'expo-clipboard';
 import * as MediaLibrary from 'expo-media-library';
@@ -34,6 +35,7 @@ export async function copyRecordContent(record: HomeRecord) {
     }
     return false;
   } else {
+    if (record.kind === 'rich' && !record.content.trim()) return false;
     await Clipboard.setStringAsync(record.content);
   }
   return true;
@@ -42,11 +44,11 @@ export async function copyRecordContent(record: HomeRecord) {
 export async function saveRecordImage(record: HomeRecord) {
   const imageUri = record.content.trim();
   if (!isImageUri(imageUri)) {
-    throw new RecordActionError('暂不可保存', '这张图片还没有同步完整，暂时无法保存到相册。');
+    throw new RecordActionError(t("暂不可保存"), t("这张图片还没有同步完整，暂时无法保存到相册。"));
   }
   // Request write-only photo library permission when supported (avoids asking for full read access on iOS).
   const { status } = await MediaLibrary.requestPermissionsAsync(true);
-  if (status !== 'granted') throw new RecordActionError('权限不足', '需要相册权限才能保存图片。');
+  if (status !== 'granted') throw new RecordActionError(t("权限不足"), t("需要相册权限才能保存图片。"));
 
   let assetUri = imageUri;
   let scratchFile: string | null = null;
@@ -56,7 +58,7 @@ export async function saveRecordImage(record: HomeRecord) {
   try {
     if (imageUri.startsWith('data:image/')) {
       const matched = imageUri.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-      if (!matched) throw new RecordActionError('保存失败', '图片数据格式不正确');
+      if (!matched) throw new RecordActionError(t("保存失败"), t("图片数据格式不正确"));
       await LegacyFileSystem.writeAsStringAsync(fileUri, matched[2], { encoding: LegacyFileSystem.EncodingType.Base64 });
       scratchFile = fileUri;
       assetUri = fileUri;

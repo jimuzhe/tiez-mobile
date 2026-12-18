@@ -1,3 +1,4 @@
+import { t } from '../i18n/core.ts';
 // View-model helpers for the records list on the home screen.
 import type { LocalClipboardEntry, SyncedEntry } from './sync';
 
@@ -5,12 +6,12 @@ export type RecordKind = 'text' | 'image' | 'link' | 'code' | 'rich';
 export type RecordFilter = 'all' | RecordKind;
 
 export const RECORD_FILTERS: Array<{ key: RecordFilter; label: string }> = [
-  { key: 'all', label: '全部' },
-  { key: 'text', label: '文字' },
-  { key: 'image', label: '图片' },
-  { key: 'link', label: '链接' },
-  { key: 'code', label: '代码' },
-  { key: 'rich', label: '带格式' },
+  { key: 'all', get label() { return t("全部"); } },
+  { key: 'text', get label() { return t("文字"); } },
+  { key: 'image', get label() { return t("图片"); } },
+  { key: 'link', get label() { return t("链接"); } },
+  { key: 'code', get label() { return t("代码"); } },
+  { key: 'rich', get label() { return t("带格式"); } },
 ];
 
 export type HomeRecord = SyncedEntry & {
@@ -58,19 +59,23 @@ export function recordKindOf(entry: SyncedEntry): RecordKind {
 
 /** Content that can go straight back onto the clipboard as text. */
 export function isCopyableAsText(record: HomeRecord) {
-  return record.kind !== 'image';
+  if (record.kind === 'image') return false;
+  if (record.kind === 'rich') return record.content.trim().length > 0;
+  return true;
 }
 
 export function displayText(record: HomeRecord) {
-  if (record.kind === 'image') return record.preview && !isImagePreviewText(record.preview) ? record.preview : '图片';
+  if (record.kind === 'image') return record.preview && !isImagePreviewText(record.preview) ? record.preview : t("图片");
   const text = record.preview?.trim() ? record.preview : record.content;
-  return text.replace(/\s+/g, ' ').trim();
+  const collapsed = text.replace(/\s+/g, ' ').trim();
+  if (!collapsed && record.kind === 'rich') return t("带格式内容");
+  return collapsed;
 }
 
 /** Names the desktop and this phone report as the record's origin. */
 export function sourceLabel(sourceApp: string | undefined) {
   const value = (sourceApp ?? '').trim();
-  if (!value || value === 'mobile') return '本机';
+  if (!value || value === 'mobile') return t("本机");
   return value;
 }
 

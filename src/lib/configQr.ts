@@ -1,3 +1,4 @@
+import { t } from '../i18n/core.ts';
 import type { MobileSyncSettings, MqttProtocol } from './sync';
 import { parseE2eKey } from './e2eCore';
 
@@ -44,11 +45,11 @@ const normalizeMqttProtocol = (
     return { protocol };
   }
   if (protocol === 'mqtt://') {
-    warnings.push('电脑端使用 mqtt://，手机端已改为 ws://。若连不上请确认 Broker 已开启 WebSocket 端口。');
+    warnings.push(t("电脑端使用 mqtt://，手机端已改为 ws://。若连不上请确认 Broker 已开启 WebSocket 端口。"));
     return { protocol: 'ws://', portHint: '8083' };
   }
   if (protocol === 'mqtts://') {
-    warnings.push('电脑端使用 mqtts://，手机端已改为 wss://。若连不上请确认 Broker 已开启安全 WebSocket 端口。');
+    warnings.push(t("电脑端使用 mqtts://，手机端已改为 wss://。若连不上请确认 Broker 已开启安全 WebSocket 端口。"));
     return { protocol: 'wss://', portHint: '8084' };
   }
   return { protocol: 'wss://' };
@@ -59,11 +60,11 @@ export function parseTiezConfigQr(raw: string): ParsedConfigQr {
   try {
     parsed = JSON.parse(String(raw ?? '').trim());
   } catch {
-    throw new Error('不是有效的 TieZ 配置二维码');
+    throw new Error(t("不是有效的 TieZ 配置二维码"));
   }
 
   if (!parsed || typeof parsed !== 'object') {
-    throw new Error('配置二维码格式不正确');
+    throw new Error(t("配置二维码格式不正确"));
   }
 
   const data = parsed as Record<string, unknown>;
@@ -75,7 +76,7 @@ export function parseTiezConfigQr(raw: string): ParsedConfigQr {
     const server = asTrimmed(mqtt.server);
     const topic = asTrimmed(mqtt.topic);
     if (!server || !topic) {
-      throw new Error('MQTT 配置不完整，请确认电脑端已填写服务器和主题');
+      throw new Error(t("MQTT 配置不完整，请确认电脑端已填写服务器和主题"));
     }
     return {
       kind: 'mqtt',
@@ -101,7 +102,7 @@ export function parseTiezConfigQr(raw: string): ParsedConfigQr {
     const webdav = (data.webdav && typeof data.webdav === 'object' ? data.webdav : {}) as Record<string, unknown>;
     const url = asTrimmed(webdav.url);
     if (!url) {
-      throw new Error('WebDAV 配置不完整，请确认电脑端已填写服务器地址');
+      throw new Error(t("WebDAV 配置不完整，请确认电脑端已填写服务器地址"));
     }
     return {
       kind: 'webdav',
@@ -120,7 +121,7 @@ export function parseTiezConfigQr(raw: string): ParsedConfigQr {
     };
   }
 
-  throw new Error('请扫描电脑端 MQTT 或 WebDAV 设置里的配置二维码');
+  throw new Error(t("请扫描电脑端 MQTT 或 WebDAV 设置里的配置二维码"));
 }
 
 export function applyConfigQrToSettings(
@@ -132,9 +133,9 @@ export function applyConfigQrToSettings(
   // there (a phone keeping an old key would send what the desktop can't read).
   const e2eKey = parseE2eKey(parsed.payload.e2eKey) ? parsed.payload.e2eKey! : '';
   if (e2eKey && e2eKey !== current.e2eKey) {
-    warnings.push('已导入端到端加密密钥。');
+    warnings.push(t("已导入端到端加密密钥。"));
   } else if (!e2eKey && current.e2eKey) {
-    warnings.push('电脑端没有开启端到端加密，手机端已关闭加密。');
+    warnings.push(t("电脑端没有开启端到端加密，手机端已关闭加密。"));
   }
 
   if (parsed.kind === 'mqtt') {

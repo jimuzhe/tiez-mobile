@@ -1,3 +1,5 @@
+import { useLanguage } from '../../i18n/language';
+import { t } from '../../i18n/core.ts';
 import { useEffect, useRef } from 'react';
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useReduceMotion } from '../../lib/motion';
@@ -17,6 +19,7 @@ type Props = {
 
 /** "刚复制" bar that floats above the tab bar while the clipboard has new text. */
 export default function PasteBar({ text, style, uploading, onUpload, onOpen }: Props) {
+  useLanguage();
   const { colors } = useTheme();
   const reduceMotion = useReduceMotion();
   const progress = useRef(new Animated.Value(0)).current;
@@ -33,10 +36,10 @@ export default function PasteBar({ text, style, uploading, onUpload, onOpen }: P
       <Pressable
         onPress={onOpen}
         accessibilityRole="button"
-        accessibilityLabel="编辑后上传"
+        accessibilityLabel={t("编辑后上传")}
         style={styles.body}
       >
-        <Text style={[styles.kicker, { color: colors.mutedText }]}>刚复制</Text>
+        <Text style={[styles.kicker, { color: colors.mutedText }]}>{t("刚复制")}</Text>
         <Text style={[styles.value, { color: colors.text }]} numberOfLines={1}>
           {text.replace(/\s+/g, ' ')}
         </Text>
@@ -45,13 +48,13 @@ export default function PasteBar({ text, style, uploading, onUpload, onOpen }: P
         onPress={onUpload}
         disabled={uploading}
         accessibilityRole="button"
-        accessibilityLabel="上传"
+        accessibilityLabel={t("上传")}
         style={({ pressed }) => [styles.button, { backgroundColor: colors.accent }, pressed && styles.pressed]}
       >
         {uploading ? (
           <ActivityIndicator size="small" color={colors.onAccent} />
         ) : (
-          <Text style={[styles.buttonText, { color: colors.onAccent }]}>上传</Text>
+          <Text style={[styles.buttonText, { color: colors.onAccent }]}>{t("上传")}</Text>
         )}
       </Pressable>
     </View>

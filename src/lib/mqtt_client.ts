@@ -1,3 +1,4 @@
+import { t } from '../i18n/core.ts';
 import mqtt, { type MqttClient } from 'mqtt';
 import type { MobileSyncSettings } from './sync';
 import { parseE2eKey, sealMqttMessage } from './e2e';
@@ -47,14 +48,14 @@ function formatMqttError(url: string, err: Error) {
   const isMqttProtocol = url.startsWith('mqtt');
   let msg = err.message;
   if (isMqttProtocol && msg.includes('stream')) {
-    msg += ' (当前环境可能不支持原生 MQTT 协议，建议尝试使用 ws:// 或 wss:// 协议)';
+    msg += t(" (当前环境可能不支持原生 MQTT 协议，建议尝试使用 ws:// 或 wss:// 协议)");
   }
   return msg;
 }
 
 async function acquireClient(settings: MobileSyncSettings): Promise<{ client: MqttClient; entry: PooledClient; url: string }> {
   if (!settings.mqttServer.trim() || !settings.mqttTopic.trim()) {
-    throw new Error('MQTT 配置不完整');
+    throw new Error(t("MQTT 配置不完整"));
   }
 
   const url = buildMqttUrl(settings);
@@ -83,7 +84,7 @@ async function acquireClient(settings: MobileSyncSettings): Promise<{ client: Mq
       if (settled) return;
       settled = true;
       client.end(true);
-      reject(new Error(`MQTT 连接超时 (${url})`));
+      reject(new Error(t("MQTT 连接超时 ({0})", url)));
     }, MQTT_PUBLISH_TIMEOUT_MS);
 
     const onError = (err: Error) => {
@@ -93,7 +94,7 @@ async function acquireClient(settings: MobileSyncSettings): Promise<{ client: Mq
       const msg = formatMqttError(url, err);
       if (__DEV__) console.error('[MQTT] Error:', msg);
       client.end(true);
-      reject(new Error(`MQTT 连接失败: ${msg}`));
+      reject(new Error(t("MQTT 连接失败: {0}", msg)));
     };
 
     client.once('error', onError);
@@ -122,14 +123,14 @@ function publishOne(client: MqttClient, topic: string, payload: string, url: str
     const timeout = setTimeout(() => {
       if (settled) return;
       settled = true;
-      reject(new Error(`MQTT 推送超时 (${url})`));
+      reject(new Error(t("MQTT 推送超时 ({0})", url)));
     }, MQTT_PUBLISH_TIMEOUT_MS);
 
     client.publish(topic, payload, { qos: 1 }, (err) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
-      if (err) reject(new Error(`MQTT 推送失败: ${formatMqttError(url, err)}`));
+      if (err) reject(new Error(t("MQTT 推送失败: {0}", formatMqttError(url, err))));
       else resolve();
     });
   });
@@ -157,7 +158,7 @@ export async function publishToMqtt(content: string, settings: MobileSyncSetting
 /** Tests broker reachability & authentication using the provided draft settings. */
 export async function testMqttConnection(settings: MobileSyncSettings): Promise<void> {
   if (!settings.mqttServer.trim()) {
-    throw new Error('请先填写 MQTT 服务器地址');
+    throw new Error(t("请先填写 MQTT 服务器地址"));
   }
   const url = buildMqttUrl(settings);
   return new Promise<void>((resolve, reject) => {
@@ -173,7 +174,7 @@ export async function testMqttConnection(settings: MobileSyncSettings): Promise<
       if (settled) return;
       settled = true;
       client.end(true);
-      reject(new Error(`连接超时 (${url})`));
+      reject(new Error(t("连接超时 ({0})", url)));
     }, 9000);
     client.once('connect', () => {
       if (settled) return;

@@ -1,3 +1,4 @@
+import { t } from '../i18n/core.ts';
 // LAN transfer session state machine: pairing, WebSocket lifecycle with
 // honest status + reconnect backfill, File-API chunked upload, and safe download.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -470,7 +471,7 @@ export function useTransferSession() {
     try {
       parseTransferConnection(normalized);
     } catch {
-      throw new Error('这不是互传二维码，请扫电脑上「局域网互传」的码');
+      throw new Error(t("这不是互传二维码，请扫电脑上「局域网互传」的码"));
     }
     bootGenerationRef.current += 1;
     resetMediaState();
@@ -539,7 +540,7 @@ export function useTransferSession() {
       return true;
     } catch {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
-      showAlert('发送失败', '请检查局域网连接');
+      showAlert(t("发送失败"), t("请检查局域网连接"));
       return false;
     } finally {
       clearTimeout(timer);
@@ -548,7 +549,7 @@ export function useTransferSession() {
 
   const uploadFile = useCallback(async (uri: string, name: string, mimeType: string) => {
     if (!connection) {
-      showAlert('上传失败', '连接信息已失效，请重新扫描电脑端二维码。');
+      showAlert(t("上传失败"), t("连接信息已失效，请重新扫描电脑端二维码。"));
       return;
     }
     setIsUploading(true);
@@ -572,7 +573,7 @@ export function useTransferSession() {
     try {
       const info = await LegacyFileSystem.getInfoAsync(uri);
       if (!info.exists || typeof info.size !== 'number') {
-        throw new Error('无法读取文件大小');
+        throw new Error(t("无法读取文件大小"));
       }
 
       const totalSize = info.size;
@@ -636,8 +637,8 @@ export function useTransferSession() {
       triggerHaptic('success');
     } catch (error) {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
-      const message = error instanceof Error ? error.message : '未知错误';
-      showAlert('上传失败', `无法发送文件，请检查电脑端连接状态。\n${message}`);
+      const message = error instanceof Error ? error.message : t("未知错误");
+      showAlert(t("上传失败"), t("无法发送文件，请检查电脑端连接状态。\n{0}", message));
     } finally {
       setIsUploading(false);
       setUploadProgress(0);
@@ -651,7 +652,7 @@ export function useTransferSession() {
 
   const downloadMessage = useCallback(async (item: TransferMessage) => {
     if (!connection) {
-      showAlert('下载失败', '连接信息已失效，请重新扫描电脑端二维码。');
+      showAlert(t("下载失败"), t("连接信息已失效，请重新扫描电脑端二维码。"));
       return;
     }
 
@@ -666,22 +667,22 @@ export function useTransferSession() {
       if (item.msg_type === 'image') {
         const { status } = await MediaLibrary.requestPermissionsAsync(true);
         if (status !== 'granted') {
-          showAlert('权限不足', '需要相册写入权限才能保存图片。');
+          showAlert(t("权限不足"), t("需要相册写入权限才能保存图片。"));
           return;
         }
         await MediaLibrary.saveToLibraryAsync(localUri);
         await LegacyFileSystem.deleteAsync(localUri, { idempotent: true }).catch(() => {});
         triggerHaptic('success');
-        showAlert('已存入相册', `图片 ${displayName} 已存入系统相册`);
+        showAlert(t("已存入相册"), t("图片 {0} 已存入系统相册", displayName));
       } else {
         await Sharing.shareAsync(localUri);
       }
     } catch (error) {
       if (error instanceof TransferHttpError && (error.status === 401 || error.status === 403)) {
         setLinkStatus('expired');
-        showAlert('连接已失效', '电脑重新打开了互传，请重新扫码配对。');
+        showAlert(t("连接已失效"), t("电脑重新打开了互传，请重新扫码配对。"));
       } else {
-        showAlert('下载失败', '无法拉取文件，请检查局域网连接');
+        showAlert(t("下载失败"), t("无法拉取文件，请检查局域网连接"));
       }
     }
   }, [connection, triggerHaptic]);

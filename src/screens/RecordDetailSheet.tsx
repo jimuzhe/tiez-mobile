@@ -1,3 +1,5 @@
+import { useLanguage } from '../i18n/language';
+import { t } from '../i18n/core.ts';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -30,6 +32,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'RecordDetail'>;
  * code scrolls smoothly inside a bounded area with pinned bottom actions.
  */
 export default function RecordDetailSheet({ navigation, route }: Props) {
+  useLanguage();
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
   const insets = useSafeAreaInsets();
@@ -40,13 +43,14 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
   if (!record) {
     return (
       <View style={[styles.emptyFallback, { backgroundColor: colors.panel }]}>
-        <Text style={[styles.body, { color: colors.secondaryText }]}>记录不存在或已关闭</Text>
+        <Text style={[styles.body, { color: colors.secondaryText }]}>{t("记录不存在或已关闭")}</Text>
       </View>
     );
   }
 
   const kindLabel = RECORD_FILTERS.find((f) => f.key === record.kind)?.label ?? '';
   const hasImage = record.kind === 'image' && isImageUri(record.content);
+  const isEmptyRichText = record.kind === 'rich' && !record.content.trim();
   const tags = uniqueTags(record.tags);
   const maxContentHeight = Math.max(180, Math.round(windowHeight * 0.56));
   const bottomPad = Platform.OS === 'ios' ? 20 : Math.max(insets.bottom, 16) + 8;
@@ -56,14 +60,19 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
     setBusyAction('copy');
     try {
       if (!(await copyRecordContent(record))) {
-        showAlert('暂不可复制', '这张图片还没有同步完整。');
+        showAlert(
+          t("暂不可复制"),
+          isEmptyRichText
+            ? t("这条带格式内容不含纯文本，请在电脑端查看或通过键盘粘贴。")
+            : t("这张图片还没有同步完整。"),
+        );
         return;
       }
       triggerHaptic('success');
       navigation.goBack();
-      emitToast('已复制');
+      emitToast(t("已复制"));
     } catch (error) {
-      showAlert('复制失败', error instanceof Error ? error.message : '复制失败');
+      showAlert(t("复制失败"), error instanceof Error ? error.message : t("复制失败"));
     } finally {
       setBusyAction(null);
     }
@@ -76,10 +85,10 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
       await saveRecordImage(record);
       triggerHaptic('success');
       navigation.goBack();
-      emitToast('已保存到相册');
+      emitToast(t("已保存到相册"));
     } catch (error) {
       if (error instanceof RecordActionError) showAlert(error.title, error.message);
-      else showAlert('保存失败', error instanceof Error ? error.message : '保存图片失败');
+      else showAlert(t("保存失败"), error instanceof Error ? error.message : t("保存图片失败"));
     } finally {
       setBusyAction(null);
     }
@@ -89,7 +98,7 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
     <View style={[styles.container, { backgroundColor: colors.panel, paddingBottom: bottomPad }]}>
       <Text style={[styles.meta, { color: colors.mutedText }]}>
         {kindLabel} · {sourceLabel(record.source_app)} · {formatRelativeTime(record.timestamp)}
-        {record.is_pinned ? ' · 已固定' : ''}
+        {record.is_pinned ? t(" · 已固定") : ''}
       </Text>
 
       <ScrollView
@@ -101,7 +110,9 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
         {hasImage ? (
           <Image source={{ uri: record.content }} style={[styles.image, { backgroundColor: colors.fill }]} resizeMode="contain" />
         ) : record.kind === 'image' ? (
-          <Text style={[styles.body, { color: colors.secondaryText }]}>图片还没有同步完整，暂时无法预览。</Text>
+          <Text style={[styles.body, { color: colors.secondaryText }]}>{t("图片还没有同步完整，暂时无法预览。")}</Text>
+        ) : isEmptyRichText ? (
+          <Text style={[styles.body, { color: colors.secondaryText }]}>{t("这条带格式内容不含纯文本，请在电脑端查看或通过键盘粘贴。")}</Text>
         ) : (
           <Text selectable style={[styles.body, { color: colors.text }, record.kind === 'code' && styles.code]}>
             {record.content}
@@ -128,26 +139,41 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
             {busyAction === 'save' ? (
               <ActivityIndicator size="small" color={colors.text} />
             ) : (
-              <Text style={[styles.buttonText, { color: colors.text }]}>保存到相册</Text>
+              <Text style={[styles.buttonText, { color: colors.text }]}>{t("保存到相册")}</Text>
             )}
           </Pressable>
         ) : null}
-        <Pressable
-          onPress={() => void copy()}
-          disabled={busyAction !== null}
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.button,
-            { backgroundColor: colors.accent, opacity: busyAction !== null ? DISABLED_OPACITY : 1 },
-            pressed && styles.pressed,
-          ]}
-        >
-          {busyAction === 'copy' ? (
-            <ActivityIndicator size="small" color={colors.onAccent} />
-          ) : (
-            <Text style={[styles.buttonText, styles.primaryText, { color: colors.onAccent }]}>复制</Text>
-          )}
-        </Pressable>
+        {isEmptyRichText ? (
+          <Pressable
+            onPress={() => navigation.goBack()}
+            accessibilityRole="button"
+            android_ripple={{ color: colors.fill }}
+            style={({ pressed }) => [
+              styles.button,
+              { backgroundColor: colors.fill },
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.buttonText, { color: colors.text }]}>{t("关闭")}</Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={() => void copy()}
+            disabled={busyAction !== null}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.button,
+              { backgroundColor: colors.accent, opacity: busyAction !== null ? DISABLED_OPACITY : 1 },
+              pressed && styles.pressed,
+            ]}
+          >
+            {busyAction === 'copy' ? (
+              <ActivityIndicator size="small" color={colors.onAccent} />
+            ) : (
+              <Text style={[styles.buttonText, styles.primaryText, { color: colors.onAccent }]}>{t("复制")}</Text>
+            )}
+          </Pressable>
+        )}
       </View>
     </View>
   );

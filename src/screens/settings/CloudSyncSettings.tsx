@@ -1,3 +1,5 @@
+import { useLanguage } from '../../i18n/language';
+import { t } from '../../i18n/core.ts';
 import { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -54,6 +56,7 @@ const EMPTY_MQTT: MqttDraft = {
 
 /** 云端同步: clean segmented WebDAV / MQTT views with smart QR import and collapsible MQTT advanced fields. */
 export default function CloudSyncSettings() {
+  useLanguage();
   const { colors, isDark } = useTheme();
   const { triggerHaptic } = useHaptics();
   const s = useSettings();
@@ -122,12 +125,12 @@ export default function CloudSyncSettings() {
 
   const saveWebDav = async () => {
     triggerHaptic();
-    await s.savePatch(webdav, { alertTitle: '已保存', alertMessage: 'WebDAV 配置已更新' });
+    await s.savePatch(webdav, { alertTitle: t("已保存"), alertMessage: t("WebDAV 配置已更新") });
   };
 
   const saveMqtt = async () => {
     triggerHaptic();
-    await s.savePatch(mqtt, { alertTitle: '已保存', alertMessage: 'MQTT 配置已更新' });
+    await s.savePatch(mqtt, { alertTitle: t("已保存"), alertMessage: t("MQTT 配置已更新") });
   };
 
   const runTestWebDav = async () => {
@@ -137,10 +140,10 @@ export default function CloudSyncSettings() {
     try {
       await testWebDavConnection(webdav);
       triggerHaptic('success');
-      showAlert('连接成功', 'WebDAV 服务器可以正常访问。');
+      showAlert(t("连接成功"), t("WebDAV 服务器可以正常访问。"));
     } catch (error) {
       triggerHaptic('error');
-      showAlert('连接失败', error instanceof Error ? error.message : '无法连接到 WebDAV 服务器');
+      showAlert(t("连接失败"), error instanceof Error ? error.message : t("无法连接到 WebDAV 服务器"));
     } finally {
       setTestingWebDav(false);
     }
@@ -153,10 +156,10 @@ export default function CloudSyncSettings() {
     try {
       await testMqttConnection({ ...sync, ...mqtt });
       triggerHaptic('success');
-      showAlert('连接成功', 'MQTT 服务器握手成功。');
+      showAlert(t("连接成功"), t("MQTT 服务器握手成功。"));
     } catch (error) {
       triggerHaptic('error');
-      showAlert('连接失败', error instanceof Error ? error.message : '无法连接到 MQTT 服务器');
+      showAlert(t("连接失败"), error instanceof Error ? error.message : t("无法连接到 MQTT 服务器"));
     } finally {
       setTestingMqtt(false);
     }
@@ -214,55 +217,55 @@ export default function CloudSyncSettings() {
       {tab === 'webdav' ? (
         <Group>
           <FormBlock>
-            <SecondaryButton icon="camera" label="扫码导入电脑配置" onPress={openScanner} />
+            <SecondaryButton icon="camera" label={t("扫码导入电脑配置")} onPress={openScanner} />
             <Field
-              label="服务器地址"
+              label={t("服务器地址")}
               value={webdav.webdavUrl}
               onChangeText={setWebdavField('webdavUrl')}
               placeholder="https://dav.example.com"
             />
             <Field
-              label="用户名"
+              label={t("用户名")}
               value={webdav.webdavUsername}
               onChangeText={setWebdavField('webdavUsername')}
               placeholder="your-username"
             />
             <Field
-              label="密码"
+              label={t("密码")}
               value={webdav.webdavPassword}
               onChangeText={setWebdavField('webdavPassword')}
               placeholder="WebDAV Password"
               secureTextEntry
             />
             <Field
-              label="基础路径"
+              label={t("基础路径")}
               value={webdav.webdavBasePath}
               onChangeText={setWebdavField('webdavBasePath')}
               placeholder="tiez-sync"
             />
             {/^http:\/\//i.test(webdav.webdavUrl.trim()) ? (
-              <Note tone="warning">当前使用未加密 HTTP，公网环境建议改为 HTTPS。</Note>
+              <Note tone="warning">{t("当前使用未加密 HTTP，公网环境建议改为 HTTPS。")}</Note>
             ) : null}
             <View style={styles.buttonRow}>
               <View style={styles.flex1}>
                 <SecondaryButton
                   icon="wifi"
-                  label={testingWebDav ? '测试中…' : '测试连接'}
+                  label={testingWebDav ? t("测试中…") : t("测试连接")}
                   onPress={() => void runTestWebDav()}
                 />
               </View>
               <View style={styles.flex2}>
-                <PrimaryButton label={s.isSaving ? '保存中…' : '保存'} busy={s.isSaving} onPress={() => void saveWebDav()} />
+                <PrimaryButton label={s.isSaving ? t("保存中…") : t("保存")} busy={s.isSaving} onPress={() => void saveWebDav()} />
               </View>
             </View>
           </FormBlock>
         </Group>
       ) : (
-        <Group footer="可选，在「推送方式」选 MQTT 后推送到电脑更快。">
+        <Group footer={t("可选，在「推送方式」选 MQTT 后推送到电脑更快。")}>
           <FormBlock>
-            <SecondaryButton icon="camera" label="扫码导入电脑配置" onPress={openScanner} />
+            <SecondaryButton icon="camera" label={t("扫码导入电脑配置")} onPress={openScanner} />
             <Field
-              label="服务器地址"
+              label={t("服务器地址")}
               value={mqtt.mqttServer}
               onChangeText={setMqttField('mqttServer')}
               placeholder="broker.emqx.io"
@@ -270,7 +273,7 @@ export default function CloudSyncSettings() {
             <View style={styles.rowFields}>
               <View style={styles.flex1}>
                 <Field
-                  label="端口"
+                  label={t("端口")}
                   value={mqtt.mqttPort}
                   onChangeText={setMqttField('mqttPort')}
                   placeholder="8883"
@@ -278,7 +281,7 @@ export default function CloudSyncSettings() {
                 />
               </View>
               <View style={styles.flex2}>
-                <Text style={[styles.label, { color: colors.secondaryText }]}>协议</Text>
+                <Text style={[styles.label, { color: colors.secondaryText }]}>{t("协议")}</Text>
                 <View style={[styles.segment, { backgroundColor: colors.fill }]}>
                   {(['ws://', 'wss://'] as const).map((p) => {
                     const on = mqtt.mqttProtocol === p;
@@ -300,7 +303,7 @@ export default function CloudSyncSettings() {
               </View>
             </View>
             <Field
-              label="推送主题 (Topic)"
+              label={t("推送主题 (Topic)")}
               value={mqtt.mqttTopic}
               onChangeText={setMqttField('mqttTopic')}
               placeholder="tiez/your-unique-topic"
@@ -314,9 +317,7 @@ export default function CloudSyncSettings() {
               accessibilityRole="button"
               style={styles.advancedToggle}
             >
-              <Text style={[styles.advancedToggleText, { color: colors.secondaryText }]}>
-                更多选项（账号 / 路径 / 客户端 ID）
-              </Text>
+              <Text style={[styles.advancedToggleText, { color: colors.secondaryText }]}>{t("更多选项（账号 / 路径 / 客户端 ID）")}</Text>
               <Feather
                 name={showMqttAdvanced ? 'chevron-up' : 'chevron-down'}
                 size={16}
@@ -327,13 +328,13 @@ export default function CloudSyncSettings() {
             {showMqttAdvanced ? (
               <View style={styles.advancedBox}>
                 <Field
-                  label="用户名（可选）"
+                  label={t("用户名（可选）")}
                   value={mqtt.mqttUsername}
                   onChangeText={setMqttField('mqttUsername')}
                   placeholder="Username"
                 />
                 <Field
-                  label="密码（可选）"
+                  label={t("密码（可选）")}
                   value={mqtt.mqttPassword}
                   onChangeText={setMqttField('mqttPassword')}
                   placeholder="Password"
@@ -342,7 +343,7 @@ export default function CloudSyncSettings() {
                 <View style={styles.rowFields}>
                   <View style={styles.flex1}>
                     <Field
-                      label="WS 路径"
+                      label={t("WS 路径")}
                       value={mqtt.mqttWsPath}
                       onChangeText={setMqttField('mqttWsPath')}
                       placeholder="/mqtt"
@@ -350,10 +351,10 @@ export default function CloudSyncSettings() {
                   </View>
                   <View style={styles.flex1}>
                     <View style={styles.labelRow}>
-                      <Text style={[styles.label, { color: colors.secondaryText }]}>客户端 ID</Text>
+                      <Text style={[styles.label, { color: colors.secondaryText }]}>{t("客户端 ID")}</Text>
                       <Pressable
                         hitSlop={8}
-                        accessibilityLabel="重新生成客户端 ID"
+                        accessibilityLabel={t("重新生成客户端 ID")}
                         onPress={() => {
                           triggerHaptic();
                           setMqttField('mqttClientId')(`tiez_mobile_${Math.random().toString(36).substring(2, 10)}`);
@@ -366,7 +367,7 @@ export default function CloudSyncSettings() {
                       value={mqtt.mqttClientId}
                       onChangeText={setMqttField('mqttClientId')}
                       placeholder="Mobile-Device"
-                      accessibilityLabel="客户端 ID"
+                      accessibilityLabel={t("客户端 ID")}
                     />
                   </View>
                 </View>
@@ -374,19 +375,19 @@ export default function CloudSyncSettings() {
             ) : null}
 
             {mqtt.mqttProtocol === 'ws://' ? (
-              <Note tone="warning">当前连接未加密，建议优先使用 WSS。</Note>
+              <Note tone="warning">{t("当前连接未加密，建议优先使用 WSS。")}</Note>
             ) : null}
 
             <View style={styles.buttonRow}>
               <View style={styles.flex1}>
                 <SecondaryButton
                   icon="wifi"
-                  label={testingMqtt ? '测试中…' : '测试连接'}
+                  label={testingMqtt ? t("测试中…") : t("测试连接")}
                   onPress={() => void runTestMqtt()}
                 />
               </View>
               <View style={styles.flex2}>
-                <PrimaryButton label={s.isSaving ? '保存中…' : '保存'} busy={s.isSaving} onPress={() => void saveMqtt()} />
+                <PrimaryButton label={s.isSaving ? t("保存中…") : t("保存")} busy={s.isSaving} onPress={() => void saveMqtt()} />
               </View>
             </View>
           </FormBlock>
@@ -400,8 +401,8 @@ export default function CloudSyncSettings() {
         onRequestClose={() => setScannerOpen(false)}
       >
         <QrScanner
-          title="扫码导入电脑同步配置"
-          hint="打开电脑端 TieZ 设置中的 WebDAV 或 MQTT 二维码扫描"
+          title={t("扫码导入电脑同步配置")}
+          hint={t("打开电脑端 TieZ 设置中的 WebDAV 或 MQTT 二维码扫描")}
           active={scannerOpen}
           onScan={onScan}
           onClose={() => setScannerOpen(false)}

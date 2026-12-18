@@ -1,3 +1,4 @@
+import { t } from '../../i18n/core.ts';
 // On-demand video preview modal: creates AVPlayer/ExoPlayer only while open.
 import { Modal, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -22,7 +23,7 @@ export default function VideoPreviewModal({ uri, onClose }: Props) {
           style={[styles.close, { top: Math.max(insets.top + 8, 24) }]}
           onPress={onClose}
           accessibilityRole="button"
-          accessibilityLabel="关闭"
+          accessibilityLabel={t("关闭")}
         >
           <Feather name="x" size={28} color="#fff" />
         </TouchableOpacity>

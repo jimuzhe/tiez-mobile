@@ -1,3 +1,4 @@
+import { getLanguage, t } from '../i18n/core.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import {
@@ -1001,7 +1002,7 @@ async function uploadWebDavSyncHead(
     if (verified) mergeWebDavSyncHeads(candidate, verified);
   }
 
-  throw new Error('WebDAV 同步索引发生并发覆盖，重试后仍未能确认写入');
+  throw new Error(t("WebDAV 同步索引发生并发覆盖，重试后仍未能确认写入"));
 }
 
 async function uploadWebDavOpsBatch(
@@ -1437,7 +1438,7 @@ export async function setKeyboardAutoRefresh(enabled: boolean) {
     if (!enabled) return null;
     const settings = await loadMobileSyncSettings();
     const conn = await buildKeyboardWebDavConnection(settings);
-    if (!conn) throw new Error('请先保存 WebDAV 同步地址。');
+    if (!conn) throw new Error(t("请先保存 WebDAV 同步地址。"));
     return conn;
   });
 }
@@ -1843,7 +1844,7 @@ export async function fetchWebDavEntries(settings: MobileSyncSettings): Promise<
 export async function syncClipboardTextToPc(content: string, timeoutMs = LAN_PUSH_TIMEOUT_MS) {
   const rawConnection = await loadStoredTransferConnection();
   if (!rawConnection?.trim()) {
-    throw new Error('请先在「互传」页扫码连接电脑');
+    throw new Error(t("请先在「互传」页扫码连接电脑"));
   }
 
   const connection = parseTransferConnection(rawConnection);
@@ -1862,7 +1863,7 @@ export async function syncClipboardTextToPc(content: string, timeoutMs = LAN_PUS
 
     if (!response.ok) {
       const message = await response.text().catch(() => '');
-      throw new Error(message || `同步失败：${response.status}`);
+      throw new Error(message || t("同步失败：{0}", response.status));
     }
   } finally {
     clearTimeout(timer);
@@ -1901,14 +1902,14 @@ export async function pushClipboardBatchToPc(
   if (!mqttOk && !webdavOk) {
     const lanDelivered = await lanPromise;
     if (lanDelivered) return;
-    throw new Error('未发现同步配置。推送失败，请先在设置中配置 MQTT 或 WebDAV。');
+    throw new Error(t("未发现同步配置。推送失败，请先在设置中配置 MQTT 或 WebDAV。"));
   }
 
   if (isStrategyMqtt && !mqttOk) {
-    throw new Error('当前选择了 MQTT 策略但尚未配置。请先在设置中填写服务器和主题，或切换回 WebDAV。');
+    throw new Error(t("当前选择了 MQTT 策略但尚未配置。请先在设置中填写服务器和主题，或切换回 WebDAV。"));
   }
   if (!isStrategyMqtt && !webdavOk) {
-    throw new Error('当前选择了 WebDAV 策略但尚未配置。请先在设置中填写 WebDAV 详细信息，或切换到 MQTT。');
+    throw new Error(t("当前选择了 WebDAV 策略但尚未配置。请先在设置中填写 WebDAV 详细信息，或切换到 MQTT。"));
   }
 
   const cloudPromise = isStrategyMqtt
@@ -1931,14 +1932,14 @@ export function formatRelativeTime(timestamp: number) {
   const diffMs = Date.now() - timestamp;
   const diffMin = Math.max(0, Math.floor(diffMs / 60000));
 
-  if (diffMin < 1) return '刚刚';
-  if (diffMin < 60) return `${diffMin}分钟前`;
+  if (diffMin < 1) return t("刚刚");
+  if (diffMin < 60) return t("{0}分钟前", diffMin);
 
   const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour}小时前`;
+  if (diffHour < 24) return t("{0}小时前", diffHour);
 
   const diffDay = Math.floor(diffHour / 24);
-  if (diffDay < 30) return `${diffDay}天前`;
+  if (diffDay < 30) return t("{0}天前", diffDay);
 
-  return new Date(timestamp).toLocaleDateString();
+  return new Date(timestamp).toLocaleDateString(getLanguage());
 }

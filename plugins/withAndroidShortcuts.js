@@ -10,14 +10,14 @@ const path = require('path');
 const DEFAULT_SHORTCUTS = [
   {
     id: 'sync',
-    shortLabel: '立即同步',
-    longLabel: '立即同步',
+    shortLabel: 'Sync now',
+    longLabel: 'Sync now',
     data: 'tiez://sync-now',
   },
   {
     id: 'scanner',
-    shortLabel: '互传',
-    longLabel: '互传',
+    shortLabel: 'Transfer',
+    longLabel: 'Transfer',
     data: 'tiez://scanner',
   },
 ];
@@ -41,14 +41,15 @@ const withAndroidShortcuts = (config, options = {}) => {
   config = withStringsXml(config, (config) => {
     const stringItems = shortcuts.flatMap((shortcut) => [
       {
-        $: { name: resourceName(shortcut.id, 'short'), translatable: 'false' },
+        $: { name: resourceName(shortcut.id, 'short') },
         _: shortcut.shortLabel,
       },
       {
-        $: { name: resourceName(shortcut.id, 'long'), translatable: 'false' },
+        $: { name: resourceName(shortcut.id, 'long') },
         _: shortcut.longLabel,
       },
     ]);
+    stringItems.push({ $: { name: 'tiez_tile' }, _: 'Sync now' });
     config.modResults = AndroidConfig.Strings.setStringItem(
       stringItems,
       config.modResults

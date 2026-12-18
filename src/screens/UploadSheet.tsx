@@ -1,3 +1,5 @@
+import { useLanguage } from '../i18n/language';
+import { t } from '../i18n/core.ts';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -31,6 +33,7 @@ const STRATEGY_LABEL: Record<PushStrategy, string> = { webdav: 'WebDAV', mqtt: '
  * sheet on Android, both from the native stack.
  */
 export default function UploadSheet({ navigation, route }: Props) {
+  useLanguage();
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
   const insets = useSafeAreaInsets();
@@ -61,7 +64,7 @@ export default function UploadSheet({ navigation, route }: Props) {
 
   const hasCloudRoute = settings ? (isWebDavConfigured(settings) || isMqttConfigured(settings)) : true;
   const canSend = text.trim().length > 0 && !sending && (hasCloudRoute || lanConnected);
-  const routeLabel = strategy ? `${STRATEGY_LABEL[strategy]}${lanConnected ? ' + 电脑' : ''}` : '—';
+  const routeLabel = strategy ? `${STRATEGY_LABEL[strategy]}${lanConnected ? t(" + 电脑") : ''}` : '—';
 
   const send = async () => {
     if (!canSend) return;
@@ -70,9 +73,9 @@ export default function UploadSheet({ navigation, route }: Props) {
       await uploadTexts([text.trim()], { strategy: strategy ?? undefined });
       triggerHaptic('success');
       navigation.goBack();
-      emitToast('已上传');
+      emitToast(t("已上传"));
     } catch (error) {
-      showAlert('上传失败', error instanceof Error ? error.message : '上传失败');
+      showAlert(t("上传失败"), error instanceof Error ? error.message : t("上传失败"));
     } finally {
       setSending(false);
     }
@@ -98,10 +101,10 @@ export default function UploadSheet({ navigation, route }: Props) {
     <View style={[styles.container, { backgroundColor: colors.panel, paddingBottom: Platform.OS === 'ios' ? 16 : Math.max(insets.bottom, 16) }]}>
       <View style={styles.titleRow}>
         <Pressable onPress={() => navigation.goBack()} hitSlop={10} accessibilityRole="button">
-          <Text style={[styles.cancel, { color: colors.text }]}>取消</Text>
+          <Text style={[styles.cancel, { color: colors.text }]}>{t("取消")}</Text>
         </Pressable>
-        <Text style={[styles.title, { color: colors.text }]}>上传</Text>
-        <Text style={[styles.cancel, styles.hidden]}>取消</Text>
+        <Text style={[styles.title, { color: colors.text }]}>{t("上传")}</Text>
+        <Text style={[styles.cancel, styles.hidden]}>{t("取消")}</Text>
       </View>
 
       {/* A plain View: inside a formSheet, react-native-screens takes over the
@@ -110,12 +113,12 @@ export default function UploadSheet({ navigation, route }: Props) {
         <TextInput
           value={text}
           onChangeText={setText}
-          placeholder="输入或粘贴要上传的文字"
+          placeholder={t("输入或粘贴要上传的文字")}
           placeholderTextColor={colors.mutedText}
           multiline
           autoFocus={!route.params?.text}
           style={[styles.input, { color: colors.text, backgroundColor: colors.fill }]}
-          accessibilityLabel="要上传的文字"
+          accessibilityLabel={t("要上传的文字")}
         />
 
         {/* TODO: add 图片 / 文件 / 标签 / 备注 here once the phone's push can
@@ -123,7 +126,7 @@ export default function UploadSheet({ navigation, route }: Props) {
             shown disabled. */}
         <View style={[styles.options, { backgroundColor: colors.background }]}>
           <AppMenu
-            title="发送方式"
+            title={t("发送方式")}
             alignRight
             onSelect={(id) => setStrategy(id as PushStrategy)}
             actions={(['webdav', 'mqtt'] as PushStrategy[]).map((key) => {
@@ -131,18 +134,18 @@ export default function UploadSheet({ navigation, route }: Props) {
               return {
                 id: key,
                 title: STRATEGY_LABEL[key],
-                subtitle: configured ? undefined : '未配置',
+                subtitle: configured ? undefined : t("未配置"),
                 androidIcon: key === 'mqtt' ? 'zap' : 'cloud',
                 state: strategy === key ? 'on' : 'off',
                 disabled: !configured,
               };
             })}
           >
-            {optionRow('发送方式', routeLabel, { chevron: true, first: true })}
+            {optionRow(t("发送方式"), routeLabel, { chevron: true, first: true })}
           </AppMenu>
         </View>
         {lanConnected ? (
-          <Text style={[styles.hint, { color: colors.mutedText }]}>已连接电脑时，会同时直接发到电脑。</Text>
+          <Text style={[styles.hint, { color: colors.mutedText }]}>{t("已连接电脑时，会同时直接发到电脑。")}</Text>
         ) : null}
       </View>
 
@@ -159,7 +162,7 @@ export default function UploadSheet({ navigation, route }: Props) {
         {sending ? (
           <ActivityIndicator color={colors.onAccent} />
         ) : (
-          <Text style={[styles.primaryText, { color: colors.onAccent }]}>上传</Text>
+          <Text style={[styles.primaryText, { color: colors.onAccent }]}>{t("上传")}</Text>
         )}
       </Pressable>
     </View>

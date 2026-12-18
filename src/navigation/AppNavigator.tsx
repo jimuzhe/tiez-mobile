@@ -1,3 +1,5 @@
+import { useLanguage } from '../i18n/language';
+import { t } from '../i18n/core.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { Linking, Platform, View } from 'react-native';
 import {
@@ -75,6 +77,7 @@ function tabIcon(name: keyof typeof TAB_ICONS) {
 export const CLASSIC_IOS = Platform.OS === 'ios' && !HAS_LIQUID_GLASS;
 
 function HomeStackScreen() {
+  useLanguage();
   const { colors, isDark } = useTheme();
   return (
     <HomeStack.Navigator
@@ -100,17 +103,17 @@ function HomeStackScreen() {
         component={HomeScreen}
         options={
           Platform.OS === 'android'
-            ? { title: '记录', headerShown: false }
+            ? { title: t("记录"), headerShown: false }
             : {
-                title: '记录',
+                title: t("记录"),
                 // Set with the screen, not later from inside it: older iOS sizes the
                 // list's top inset once, and a search bar added afterwards covered
                 // the first rows.
                 headerSearchBarOptions: {
-                  placeholder: '搜索',
+                  placeholder: t("搜索"),
                   hideWhenScrolling: false,
                   autoCapitalize: 'none',
-                  cancelButtonText: '取消',
+                  cancelButtonText: t("取消"),
                   textColor: colors.text,
                   tintColor: colors.text,
                   headerIconColor: colors.mutedText,
@@ -128,6 +131,7 @@ function HomeStackScreen() {
 }
 
 function Tabs() {
+  useLanguage();
   const { colors } = useTheme();
   const darkChrome = useDarkTabBar() && !HAS_LIQUID_GLASS;
   const { triggerHaptic } = useHaptics();
@@ -138,17 +142,17 @@ function Tabs() {
         <AndroidTab.Screen
           name="Home"
           component={HomeStackScreen}
-          options={{ title: '记录', icon: 'clipboard', iconOutline: 'clipboard-outline' }}
+          options={{ title: t("记录"), icon: 'clipboard', iconOutline: 'clipboard-outline' }}
         />
         <AndroidTab.Screen
           name="Scanner"
           component={ScannerScreen}
-          options={{ title: '互传', icon: 'paper-plane', iconOutline: 'paper-plane-outline' }}
+          options={{ title: t("互传"), icon: 'paper-plane', iconOutline: 'paper-plane-outline' }}
         />
         <AndroidTab.Screen
           name="Settings"
           component={SettingsStack}
-          options={{ title: '设置', icon: 'settings', iconOutline: 'settings-outline' }}
+          options={{ title: t("设置"), icon: 'settings', iconOutline: 'settings-outline' }}
         />
       </AndroidTab.Navigator>
     );
@@ -170,9 +174,9 @@ function Tabs() {
       tabBarStyle={tabBarBackground ? { backgroundColor: tabBarBackground } : undefined}
       screenListeners={{ tabPress: () => triggerHaptic('light') }}
     >
-      <Tab.Screen name="Home" component={HomeStackScreen} options={{ title: '记录', tabBarIcon: tabIcon('Home') }} />
-      <Tab.Screen name="Scanner" component={ScannerScreen} options={{ title: '互传', tabBarIcon: tabIcon('Scanner') }} />
-      <Tab.Screen name="Settings" component={SettingsStack} options={{ title: '设置', tabBarIcon: tabIcon('Settings') }} />
+      <Tab.Screen name="Home" component={HomeStackScreen} options={{ title: t("记录"), tabBarIcon: tabIcon('Home') }} />
+      <Tab.Screen name="Scanner" component={ScannerScreen} options={{ title: t("互传"), tabBarIcon: tabIcon('Scanner') }} />
+      <Tab.Screen name="Settings" component={SettingsStack} options={{ title: t("设置"), tabBarIcon: tabIcon('Settings') }} />
     </Tab.Navigator>
   );
 }
@@ -199,6 +203,7 @@ const linking: LinkingOptions<RootStackParamList> = {
 };
 
 export default function AppNavigator() {
+  useLanguage();
   const { colors, isDark } = useTheme();
   const { triggerHaptic } = useHaptics();
   const [showOnboarding, setShowOnboarding] = useState<boolean | null>(null);

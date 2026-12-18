@@ -81,7 +81,7 @@ export function Row({ icon, label, value, chevron, onPress, right, disabled, des
   const body = (
     <View style={[styles.row, disabled && { opacity: DISABLED_OPACITY }]}>
       {icon ? <Feather name={icon} size={18} color={colors.secondaryText} style={styles.icon} /> : null}
-      <Text style={[styles.label, { color: destructive ? colors.danger : colors.text }]} numberOfLines={1}>{label}</Text>
+      <Text style={[styles.label, { color: destructive ? colors.danger : colors.text }]} numberOfLines={2}>{label}</Text>
       {value ? <Text style={[styles.value, { color: colors.mutedText }]} numberOfLines={1}>{value}</Text> : null}
       {right}
       {chevron ? <Feather name="chevron-right" size={18} color={colors.mutedText} style={styles.chevron} /> : null}

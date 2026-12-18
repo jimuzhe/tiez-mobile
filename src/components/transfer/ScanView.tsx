@@ -1,3 +1,5 @@
+import { useLanguage } from '../../i18n/language';
+import { t } from '../../i18n/core.ts';
 import { useEffect } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useCameraPermissions } from 'expo-camera';
@@ -25,6 +27,7 @@ type Props = {
  * answering.
  */
 export default function ScanView({ bottomInset, onScanned, staleDeviceLabel, retrying, onRetry }: Props) {
+  useLanguage();
   const { colors } = useTheme();
   const focused = useIsFocused();
   // Read only to know whether the camera shows; the scanner asks for it.
@@ -42,13 +45,13 @@ export default function ScanView({ bottomInset, onScanned, staleDeviceLabel, ret
       <View style={styles.cardRow}>
         <View style={styles.cardBody}>
           <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={1}>{staleDeviceLabel}</Text>
-          <Text style={[styles.cardText, { color: colors.secondaryText }]}>连不上时可重试，或扫新码</Text>
+          <Text style={[styles.cardText, { color: colors.secondaryText }]}>{t("连不上时可重试，或扫新码")}</Text>
         </View>
         <Pressable onPress={onRetry} disabled={retrying} hitSlop={8} accessibilityRole="button" style={styles.retry}>
           {retrying ? (
             <ActivityIndicator size="small" color={colors.accent} />
           ) : (
-            <Text style={[styles.retryText, { color: colors.accent }]}>重试</Text>
+            <Text style={[styles.retryText, { color: colors.accent }]}>{t("重试")}</Text>
           )}
         </Pressable>
       </View>
@@ -57,9 +60,9 @@ export default function ScanView({ bottomInset, onScanned, staleDeviceLabel, ret
 
   return (
     <QrScanner
-      title="扫码连接电脑"
-      hint={'打开电脑端「局域网互传」扫描二维码'}
-      bullets={['手机和电脑需要连接同一 Wi-Fi']}
+      title={t("扫码连接电脑")}
+      hint={t("打开电脑端「局域网互传」扫描二维码")}
+      bullets={[t("手机和电脑需要连接同一 Wi-Fi")]}
       active={focused}
       bottomInset={bottomInset}
       onScan={onScanned}

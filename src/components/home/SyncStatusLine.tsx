@@ -1,3 +1,5 @@
+import { useLanguage } from '../../i18n/language';
+import { t } from '../../i18n/core.ts';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { FontSize } from '../../theme/tokens';
@@ -10,18 +12,19 @@ export type SyncStatus =
 
 /** One small muted line: "● 已同步". */
 export default function SyncStatusLine({ status, onPress }: { status: SyncStatus; onPress: () => void }) {
+  useLanguage();
   const { colors } = useTheme();
 
   let dot = colors.mutedText;
-  let label = '未开启同步';
+  let label = t("未开启同步");
   if (status.state === 'ok') {
     dot = colors.success;
-    label = '已同步';
+    label = t("已同步");
   } else if (status.state === 'syncing') {
-    label = status.lastSyncedAt ? '正在刷新' : '正在同步';
+    label = status.lastSyncedAt ? t("正在刷新") : t("正在同步");
   } else if (status.state === 'error') {
     dot = colors.danger;
-    label = '同步失败';
+    label = t("同步失败");
   }
 
   return (

@@ -1,3 +1,5 @@
+import { useLanguage } from '../i18n/language';
+import { t } from '../i18n/core.ts';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -37,6 +39,7 @@ const HEADER_HEIGHT = 56;
 const keyExtractor = (item: TransferMessage) => String(item.id);
 
 export default function ScannerScreen() {
+  useLanguage();
   const { colors } = useTheme();
   const { triggerHaptic } = useHaptics();
   const insets = useSafeAreaInsets();
@@ -77,9 +80,9 @@ export default function ScannerScreen() {
   const canCompose = linkReady && !session.isUploading;
 
   const confirmForget = useCallback(() => {
-    showAlert('断开这台电脑？', '断开后需要重新扫码才能再次连接。', [
-      { text: '取消', style: 'cancel' },
-      { text: '断开', style: 'destructive', onPress: () => void session.clearConnection() },
+    showAlert(t("断开这台电脑？"), t("断开后需要重新扫码才能再次连接。"), [
+      { text: t("取消"), style: 'cancel' },
+      { text: t("断开"), style: 'destructive', onPress: () => void session.clearConnection() },
     ]);
   }, [session.clearConnection]);
 
@@ -107,7 +110,7 @@ export default function ScannerScreen() {
       const asset = result.assets[0];
       await session.uploadFile(asset.uri, asset.fileName || 'image.jpg', asset.mimeType || 'image/jpeg');
     } catch {
-      showAlert('错误', '无法打开相册');
+      showAlert(t("错误"), t("无法打开相册"));
     }
   }, [session.savedDeviceIp, session.uploadFile]);
 
@@ -117,12 +120,12 @@ export default function ScannerScreen() {
     const current = permission?.granted ? permission : await requestPermission();
     if (!current.granted) {
       if (!current.canAskAgain) {
-        showAlert('权限不足', '需要在系统设置里允许 TieZ 使用相机。', [
-          { text: '取消', style: 'cancel' },
-          { text: '打开系统设置', onPress: () => void Linking.openSettings() },
+        showAlert(t("权限不足"), t("需要在系统设置里允许 TieZ 使用相机。"), [
+          { text: t("取消"), style: 'cancel' },
+          { text: t("打开系统设置"), onPress: () => void Linking.openSettings() },
         ]);
       } else {
-        showAlert('权限不足', '需要相机权限');
+        showAlert(t("权限不足"), t("需要相机权限"));
       }
       return;
     }
@@ -138,7 +141,7 @@ export default function ScannerScreen() {
       const file = result.assets[0];
       await session.uploadFile(file.uri, file.name, file.mimeType || 'application/octet-stream');
     } catch {
-      showAlert('发送异常', '文件读取失败');
+      showAlert(t("发送异常"), t("文件读取失败"));
     }
   }, [session.savedDeviceIp, session.uploadFile]);
 
@@ -186,11 +189,11 @@ export default function ScannerScreen() {
   if (session.savedDeviceIp && !session.scanning) {
     const deviceTitle = transferDeviceLabel(session.savedDeviceIp);
     const statusLabel =
-      session.linkStatus === 'connecting' ? '正在连回上次的电脑' :
-      session.linkStatus === 'reconnecting' ? '连接中断，正在重连…' :
-      session.linkStatus === 'expired' ? '连接已失效，请重新扫码' :
-      session.linkStatus === 'offline' ? '未连接' :
-      '已连接';
+      session.linkStatus === 'connecting' ? t("正在连回上次的电脑") :
+      session.linkStatus === 'reconnecting' ? t("连接中断，正在重连…") :
+      session.linkStatus === 'expired' ? t("连接已失效，请重新扫码") :
+      session.linkStatus === 'offline' ? t("未连接") :
+      t("已连接");
 
     const dotColor =
       session.linkStatus === 'online' ? colors.success :
@@ -198,20 +201,20 @@ export default function ScannerScreen() {
       colors.danger;
 
     const emptyTitle =
-      session.linkStatus === 'connecting' ? '正在连回上次的电脑' :
-      session.linkStatus === 'reconnecting' ? '正在重连电脑…' :
-      session.linkStatus === 'expired' ? '配对已过期' :
-      session.linkStatus === 'offline' ? '现在还传不了' :
-      session.hasLoadedHistory ? '还没有历史记录' :
-      '正在加载记录';
+      session.linkStatus === 'connecting' ? t("正在连回上次的电脑") :
+      session.linkStatus === 'reconnecting' ? t("正在重连电脑…") :
+      session.linkStatus === 'expired' ? t("配对已过期") :
+      session.linkStatus === 'offline' ? t("现在还传不了") :
+      session.hasLoadedHistory ? t("还没有历史记录") :
+      t("正在加载记录");
 
     const emptyDesc =
-      session.linkStatus === 'connecting' ? '连上后就可以继续传文件和文字' :
-      session.linkStatus === 'reconnecting' ? '网络恢复后会自动补齐漏掉的消息' :
-      session.linkStatus === 'expired' ? '电脑重新打开了「局域网互传」，重新扫码即可继续' :
-      session.linkStatus === 'offline' ? '电脑端互传可能已关闭，可重试或重新扫码' :
-      session.hasLoadedHistory ? '当前没有可显示的历史消息' :
-      '稍等一下，或下拉重试';
+      session.linkStatus === 'connecting' ? t("连上后就可以继续传文件和文字") :
+      session.linkStatus === 'reconnecting' ? t("网络恢复后会自动补齐漏掉的消息") :
+      session.linkStatus === 'expired' ? t("电脑重新打开了「局域网互传」，重新扫码即可继续") :
+      session.linkStatus === 'offline' ? t("电脑端互传可能已关闭，可重试或重新扫码") :
+      session.hasLoadedHistory ? t("当前没有可显示的历史消息") :
+      t("稍等一下，或下拉重试");
 
     const showBanner = session.linkStatus === 'offline' || session.linkStatus === 'expired';
 
@@ -233,9 +236,9 @@ export default function ScannerScreen() {
             onPress={confirmForget}
             style={styles.headerSideRight}
             accessibilityRole="button"
-            accessibilityLabel="断开这台电脑"
+            accessibilityLabel={t("断开这台电脑")}
           >
-            <Text style={[styles.headerAction, { color: colors.text }]}>断开</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.headerAction, { color: colors.text }]}>{t("断开")}</Text>
           </TouchableOpacity>
         </View>
 
@@ -243,10 +246,10 @@ export default function ScannerScreen() {
           <View style={[styles.banner, { backgroundColor: colors.panel, borderBottomColor: colors.line }]}>
             <View style={styles.bannerBody}>
               <Text style={[styles.bannerTitle, { color: colors.text }]}>
-                {session.linkStatus === 'expired' ? '连接已失效' : '连不上这台电脑'}
+                {session.linkStatus === 'expired' ? t("连接已失效") : t("连不上这台电脑")}
               </Text>
               <Text style={[styles.bannerText, { color: colors.secondaryText }]}>
-                {session.linkStatus === 'expired' ? '电脑重启了互传服务，请重新扫码配对' : '可重试，或重新扫码配对'}
+                {session.linkStatus === 'expired' ? t("电脑重启了互传服务，请重新扫码配对") : t("可重试，或重新扫码配对")}
               </Text>
             </View>
             {session.linkStatus === 'offline' ? (
@@ -259,12 +262,12 @@ export default function ScannerScreen() {
                 {session.isRetrying ? (
                   <ActivityIndicator size="small" color={colors.accent} />
                 ) : (
-                  <Text style={[styles.bannerActionText, { color: colors.accent }]}>重试</Text>
+                  <Text style={[styles.bannerActionText, { color: colors.accent }]}>{t("重试")}</Text>
                 )}
               </TouchableOpacity>
             ) : null}
             <TouchableOpacity onPress={session.startRescan} accessibilityRole="button" style={styles.bannerAction}>
-              <Text style={[styles.bannerActionText, { color: colors.accent }]}>重新扫码</Text>
+              <Text style={[styles.bannerActionText, { color: colors.accent }]}>{t("重新扫码")}</Text>
             </TouchableOpacity>
           </View>
         ) : null}
@@ -327,7 +330,7 @@ export default function ScannerScreen() {
                 onPress={handlePlusPress}
                 disabled={!canCompose}
                 accessibilityRole="button"
-                accessibilityLabel="更多发送选项"
+                accessibilityLabel={t("更多发送选项")}
               >
                 {session.isUploading ? (
                   <ActivityIndicator size="small" color={colors.text} />
@@ -338,9 +341,9 @@ export default function ScannerScreen() {
               <TextInput
                 style={[styles.input, { backgroundColor: colors.panel, color: colors.text }]}
                 placeholder={
-                  linkReady ? '输入内容...' :
-                  session.linkStatus === 'connecting' || session.linkStatus === 'reconnecting' ? '连接成功后可发送' :
-                  '连上后再发送'
+                  linkReady ? t("输入内容...") :
+                  session.linkStatus === 'connecting' || session.linkStatus === 'reconnecting' ? t("连接成功后可发送") :
+                  t("连上后再发送")
                 }
                 placeholderTextColor={colors.mutedText}
                 value={inputText}
@@ -357,7 +360,7 @@ export default function ScannerScreen() {
                 onPress={() => void handleSend()}
                 disabled={!canCompose || inputText.trim().length === 0}
                 accessibilityRole="button"
-                accessibilityLabel="发送"
+                accessibilityLabel={t("发送")}
               >
                 <Feather name="send" size={20} color={colors.onAccent} />
               </TouchableOpacity>
@@ -365,9 +368,9 @@ export default function ScannerScreen() {
 
             {isPlusMenuOpen ? (
               <View style={[styles.accessoryBar, { paddingBottom: Math.max(tabBarInset, 20) }]}>
-                <ActionItem icon="image" label="照片" color="#007AFF" onPress={() => void pickImageAndSend()} />
-                <ActionItem icon="camera" label="拍摄" color="#34C759" onPress={() => void openCaptureCamera()} />
-                <ActionItem icon="file" label="文件" color="#FF9500" onPress={() => void pickAndSendFile()} />
+                <ActionItem icon="image" label={t("照片")} color="#007AFF" onPress={() => void pickImageAndSend()} />
+                <ActionItem icon="camera" label={t("拍摄")} color="#34C759" onPress={() => void openCaptureCamera()} />
+                <ActionItem icon="file" label={t("文件")} color="#FF9500" onPress={() => void pickAndSendFile()} />
               </View>
             ) : null}
           </View>
@@ -453,8 +456,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  headerSideLeft: { width: 56, height: 40, justifyContent: 'center', alignItems: 'flex-start' },
-  headerSideRight: { width: 56, height: 40, justifyContent: 'center', alignItems: 'flex-end' },
+  headerSideLeft: { width: 36, height: 40, justifyContent: 'center', alignItems: 'flex-start' },
+  headerSideRight: { minWidth: 56, maxWidth: '32%', height: 40, justifyContent: 'center', alignItems: 'flex-end' },
   headerCenter: { flex: 1, alignItems: 'center', paddingHorizontal: 8, minWidth: 0 },
   headerTitle: { fontSize: 17, fontWeight: '600' },
   headerStatus: { fontSize: FontSize.min, marginTop: 2 },

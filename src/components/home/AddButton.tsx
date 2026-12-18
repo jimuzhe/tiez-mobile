@@ -1,3 +1,5 @@
+import { useLanguage } from '../../i18n/language';
+import { t } from '../../i18n/core.ts';
 import { Pressable, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
@@ -15,6 +17,7 @@ export const FLOATING_GAP = 12;
  * Android. It opens an empty upload sheet.
  */
 export default function AddButton({ onPress }: { onPress: () => void }) {
+  useLanguage();
   const { colors } = useTheme();
 
   return (
@@ -22,7 +25,7 @@ export default function AddButton({ onPress }: { onPress: () => void }) {
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel="上传"
+        accessibilityLabel={t("上传")}
         android_ripple={{ color: colors.fill, borderless: true }}
         style={({ pressed }) => [styles.hit, pressed && { backgroundColor: colors.fill, transform: [{ scale: 0.95 }] }]}
       >
