@@ -21,6 +21,7 @@ import {
   type MobileSyncSettings,
 } from '../../lib/sync';
 import { applyConfigQrToSettings, parseTiezConfigQr } from '../../lib/configQr';
+import { nativeMqttAvailable } from '../../lib/shortcutRelay';
 import { parseE2eKey } from '../../lib/e2e';
 import {
   isAndroidKeyboardAdded,
@@ -164,7 +165,7 @@ function useSettingsState() {
   const applyConfigQr = useCallback(async (data: string): Promise<ConfigScanKind> => {
     const current = syncSettingsRef.current ?? await loadMobileSyncSettings();
     const parsed = parseTiezConfigQr(data);
-    const { next, warnings } = applyConfigQrToSettings(current, parsed);
+    const { next, warnings } = applyConfigQrToSettings(current, parsed, { tcp: nativeMqttAvailable });
     await persist(next);
     const warningText = warnings.length > 0 ? t("\n\n注意：{0}", warnings.join(' ')) : '';
     showAlert(t("导入成功"), t("{0} 配置已填入并保存。{1}", parsed.kind === 'mqtt' ? 'MQTT' : 'WebDAV', warningText));

@@ -15,10 +15,28 @@ final class TieZSceneDelegate: UIResponder, UIWindowSceneDelegate {
       launchOptions[.url] = url
     }
 
-    let window = UIWindow(windowScene: scene)
-    self.window = window
-    app.window = window
-    factory.startReactNative(withModuleName: "main", in: window, launchOptions: launchOptions)
+    pendingStart = { [weak self] in
+      let window = UIWindow(windowScene: scene)
+      self?.window = window
+      app.window = window
+      factory.startReactNative(withModuleName: "main", in: window, launchOptions: launchOptions)
+    }
+    // A Shortcuts action can launch the app in the background with a scene attached. Starting
+    // React Native then would run the app's launch-time work (such as auto-push) unseen, so it
+    // waits for the foreground. The scene is still unattached here, so ask the application.
+    if UIApplication.shared.applicationState != .background { startReactNativeIfNeeded() }
+  }
+
+  private var pendingStart: (() -> Void)?
+
+  private func startReactNativeIfNeeded() {
+    let start = pendingStart
+    pendingStart = nil
+    start?()
+  }
+
+  func sceneWillEnterForeground(_ scene: UIScene) {
+    startReactNativeIfNeeded()
   }
 
   func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {

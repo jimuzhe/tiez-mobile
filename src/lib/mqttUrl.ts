@@ -1,14 +1,15 @@
 import type { MobileSyncSettings } from './sync';
 
+type MqttUrlSettings = Pick<MobileSyncSettings, 'mqttServer' | 'mqttPort' | 'mqttProtocol' | 'mqttWsPath'>;
+
 /**
- * Broker URL from the settings, reading the server field as the PC does
+ * Broker address from the settings, reading the server field as the PC does
  * (mqtt_sub.rs): a scheme, path or port typed into it is dropped (the port
  * field wins), and the WebSocket path gets its leading "/". The QR code passes
- * the field as typed on the PC, which accepts all of these.
+ * the field as typed on the PC, which accepts all of these. An IPv6 host keeps
+ * its brackets.
  */
-export function buildMqttUrl(
-  settings: Pick<MobileSyncSettings, 'mqttServer' | 'mqttPort' | 'mqttProtocol' | 'mqttWsPath'>
-) {
+export function mqttEndpoint(settings: MqttUrlSettings) {
   let host = settings.mqttServer.trim().replace(/^(wss?|mqtts?):\/\//i, '').split('/')[0];
   if (host.startsWith('[')) {
     const end = host.lastIndexOf(']:');
@@ -21,5 +22,10 @@ export function buildMqttUrl(
   const path = settings.mqttProtocol.startsWith('ws')
     ? (wsPath.startsWith('/') ? wsPath : `/${wsPath}`)
     : '';
-  return `${settings.mqttProtocol}${host}:${settings.mqttPort.trim()}${path}`;
+  return { protocol: settings.mqttProtocol, host, port: settings.mqttPort.trim(), path };
+}
+
+export function buildMqttUrl(settings: MqttUrlSettings) {
+  const { protocol, host, port, path } = mqttEndpoint(settings);
+  return `${protocol}${host}:${port}${path}`;
 }

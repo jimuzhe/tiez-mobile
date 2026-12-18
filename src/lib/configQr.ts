@@ -38,10 +38,15 @@ const asTrimmed = (value: unknown) => String(value ?? '').trim();
 
 const normalizeMqttProtocol = (
   raw: string,
-  warnings: string[]
+  warnings: string[],
+  tcp: boolean
 ): { protocol: MqttProtocol; portHint?: string } => {
   const protocol = raw.trim().toLowerCase();
   if (protocol === 'ws://' || protocol === 'wss://') {
+    return { protocol };
+  }
+  // With the native client (iOS) the phone uses the desktop's protocol as is.
+  if (tcp && (protocol === 'mqtt://' || protocol === 'mqtts://')) {
     return { protocol };
   }
   if (protocol === 'mqtt://') {
@@ -126,7 +131,8 @@ export function parseTiezConfigQr(raw: string): ParsedConfigQr {
 
 export function applyConfigQrToSettings(
   current: MobileSyncSettings,
-  parsed: ParsedConfigQr
+  parsed: ParsedConfigQr,
+  options: { tcp?: boolean } = {}
 ): { next: MobileSyncSettings; warnings: string[] } {
   const warnings = [...parsed.warnings];
   // The code mirrors the desktop: its key, or none when encryption is off
@@ -140,7 +146,7 @@ export function applyConfigQrToSettings(
 
   if (parsed.kind === 'mqtt') {
     const mqtt = parsed.payload.mqtt;
-    const { protocol, portHint } = normalizeMqttProtocol(mqtt.protocol || 'wss://', warnings);
+    const { protocol, portHint } = normalizeMqttProtocol(mqtt.protocol || 'wss://', warnings, !!options.tcp);
     const rawPort = asTrimmed(mqtt.port);
     const shouldSwapDefaultPort =
       !!portHint &&

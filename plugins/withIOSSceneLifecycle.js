@@ -15,7 +15,13 @@ module.exports = function withIOSSceneLifecycle(config) {
 
   return withAppDelegate(config, mod => {
     const { contents, language } = mod.modResults;
-    if (contents.includes('@objc(TieZSceneDelegate)')) return mod;
+    const scene = fs.readFileSync(path.join(__dirname, 'ios-scene/TieZSceneDelegate.swift'), 'utf8');
+    // Already migrated (prebuild without --clean): refresh the scene delegate to the current source.
+    const marker = contents.indexOf('@objc(TieZSceneDelegate)');
+    if (marker >= 0) {
+      mod.modResults.contents = contents.slice(0, marker).trimEnd() + '\n\n' + scene;
+      return mod;
+    }
 
     const windowProperty = '  var window: UIWindow?';
     const legacyStartup = /#if os\(iOS\) \|\| os\(tvOS\)\s*window = UIWindow\(frame: UIScreen\.main\.bounds\)[\s\S]*?#endif/;
@@ -23,7 +29,6 @@ module.exports = function withIOSSceneLifecycle(config) {
       throw new Error('Could not migrate the generated Expo AppDelegate to the iOS scene lifecycle.');
     }
 
-    const scene = fs.readFileSync(path.join(__dirname, 'ios-scene/TieZSceneDelegate.swift'), 'utf8');
     mod.modResults.contents = contents
       .replace(windowProperty, `${windowProperty}\n  var sceneLaunchOptions: [UIApplication.LaunchOptionsKey: Any]?`)
       .replace(legacyStartup, '    sceneLaunchOptions = launchOptions')

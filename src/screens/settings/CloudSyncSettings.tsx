@@ -15,6 +15,7 @@ import {
   testWebDavConnection,
   type MqttProtocol,
 } from '../../lib/sync';
+import { isShortcutReady, nativeMqttAvailable } from '../../lib/shortcutRelay';
 import { useSettings, type ConfigScanKind } from './SettingsModel';
 import { Field, FormBlock, Group, Note, PrimaryButton, SecondaryButton, SettingsPage } from './ui';
 
@@ -43,6 +44,9 @@ const EMPTY_WEBDAV: WebDavDraft = {
   webdavBasePath: 'tiez-sync',
 };
 
+const WS_PROTOCOLS = ['ws://', 'wss://'] as const;
+const MQTT_PROTOCOLS = ['mqtt://', 'mqtts://', 'ws://', 'wss://'] as const;
+
 const EMPTY_MQTT: MqttDraft = {
   mqttServer: '',
   mqttPort: '443',
@@ -69,6 +73,7 @@ export default function CloudSyncSettings() {
   const [mqtt, setMqtt] = useState<MqttDraft>(EMPTY_MQTT);
   const [testingWebDav, setTestingWebDav] = useState(false);
   const [testingMqtt, setTestingMqtt] = useState(false);
+  const [shortcutReady, setShortcutReady] = useState(false);
 
   // Sync local drafts when persisted settings load or change (e.g. after QR import).
   useEffect(() => {
@@ -89,6 +94,14 @@ export default function CloudSyncSettings() {
       mqttClientId: sync.mqttClientId,
       mqttTopic: sync.mqttTopic,
     });
+  }, [sync]);
+
+  // Saving and QR import both change `sync`, and both update the shortcut's copy.
+  useEffect(() => {
+    if (!nativeMqttAvailable) return;
+    let cancelled = false;
+    isShortcutReady().then((ready) => { if (!cancelled) setShortcutReady(ready); }).catch(() => {});
+    return () => { cancelled = true; };
   }, [sync]);
 
   const webdavReady = sync ? isWebDavConfigured(sync) : false;
@@ -113,7 +126,7 @@ export default function CloudSyncSettings() {
     setMqtt((prev) => {
       const next = { ...prev, [field]: value };
       if (field === 'mqttProtocol') {
-        const portFor: Record<string, string> = { 'ws://': '8083', 'wss://': '8084' };
+        const portFor: Record<string, string> = { 'mqtt://': '1883', 'mqtts://': '8883', 'ws://': '8083', 'wss://': '8084' };
         const common = ['8083', '8084', '1883', '8883', '80', '443'];
         if (!prev.mqttPort || common.includes(prev.mqttPort)) {
           next.mqttPort = portFor[value as string] ?? prev.mqttPort;
@@ -283,7 +296,7 @@ export default function CloudSyncSettings() {
               <View style={styles.flex2}>
                 <Text style={[styles.label, { color: colors.secondaryText }]}>{t("协议")}</Text>
                 <View style={[styles.segment, { backgroundColor: colors.fill }]}>
-                  {(['ws://', 'wss://'] as const).map((p) => {
+                  {(nativeMqttAvailable ? MQTT_PROTOCOLS : WS_PROTOCOLS).map((p) => {
                     const on = mqtt.mqttProtocol === p;
                     return (
                       <Pressable
@@ -293,7 +306,7 @@ export default function CloudSyncSettings() {
                         accessibilityState={{ selected: on }}
                         style={[styles.segmentItem, on && { backgroundColor: colors.segmentSelected }]}
                       >
-                        <Text style={{ color: on ? colors.text : colors.secondaryText, fontWeight: on ? '600' : '400', fontSize: 15 }}>
+                        <Text numberOfLines={1} style={{ color: on ? colors.text : colors.secondaryText, fontWeight: on ? '600' : '400', fontSize: 15 }}>
                           {p.replace('://', '')}
                         </Text>
                       </Pressable>
@@ -341,14 +354,16 @@ export default function CloudSyncSettings() {
                   secureTextEntry
                 />
                 <View style={styles.rowFields}>
-                  <View style={styles.flex1}>
-                    <Field
-                      label={t("WS 路径")}
-                      value={mqtt.mqttWsPath}
-                      onChangeText={setMqttField('mqttWsPath')}
-                      placeholder="/mqtt"
-                    />
-                  </View>
+                  {mqtt.mqttProtocol.startsWith('ws') ? (
+                    <View style={styles.flex1}>
+                      <Field
+                        label={t("WS 路径")}
+                        value={mqtt.mqttWsPath}
+                        onChangeText={setMqttField('mqttWsPath')}
+                        placeholder="/mqtt"
+                      />
+                    </View>
+                  ) : null}
                   <View style={styles.flex1}>
                     <View style={styles.labelRow}>
                       <Text style={[styles.label, { color: colors.secondaryText }]}>{t("客户端 ID")}</Text>
@@ -374,8 +389,8 @@ export default function CloudSyncSettings() {
               </View>
             ) : null}
 
-            {mqtt.mqttProtocol === 'ws://' ? (
-              <Note tone="warning">{t("当前连接未加密，建议优先使用 WSS。")}</Note>
+            {mqtt.mqttProtocol === 'ws://' || mqtt.mqttProtocol === 'mqtt://' ? (
+              <Note tone="warning">{nativeMqttAvailable ? t("当前连接未加密，建议优先使用 MQTTS 或 WSS。") : t("当前连接未加密，建议优先使用 WSS。")}</Note>
             ) : null}
 
             <View style={styles.buttonRow}>
@@ -390,6 +405,13 @@ export default function CloudSyncSettings() {
                 <PrimaryButton label={s.isSaving ? t("保存中…") : t("保存")} busy={s.isSaving} onPress={() => void saveMqtt()} />
               </View>
             </View>
+            {nativeMqttAvailable ? (
+              <Note>
+                {shortcutReady
+                  ? t("已可在「快捷指令」App 中使用 TieZ 的「上传到电脑」。")
+                  : t("保存完整的 MQTT 配置后，可在「快捷指令」App 中使用 TieZ 的「上传到电脑」。")}
+              </Note>
+            ) : null}
           </FormBlock>
         </Group>
       )}

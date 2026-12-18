@@ -1,0 +1,27 @@
+/* Generated for the 上传到电脑 shortcut; keys are the Simplified Chinese text. */
+"上传到电脑" = "Upload to Computer";
+"把文字上传到电脑的剪贴板，使用 TieZ 里保存的 MQTT 配置。" = "Uploads text to your computer’s clipboard using the MQTT settings saved in TieZ.";
+"内容" = "Text";
+"把${text}上传到电脑" = "Upload ${text} to computer";
+"上传失败" = "Upload failed";
+"TieZ 还没有可用的 MQTT 配置。请在 TieZ「设置 → 云端同步」填写，或扫码导入。" = "TieZ has no MQTT settings yet. Set them up in TieZ under Settings → Cloud sync, or scan to import.";
+"手机重启后还没解锁过，暂时读不到 MQTT 配置。解锁一次后再试。" = "Your device hasn’t been unlocked since it restarted, so the MQTT settings can’t be read yet. Unlock it once and try again.";
+"读不到 MQTT 配置，请打开 TieZ 重新保存。（错误码 %@）" = "Couldn’t read the MQTT settings. Open TieZ and save them again. (Error %@)";
+"端到端加密的密钥不对，请在 TieZ「设置 → 端到端加密」重新导入。" = "The end-to-end encryption key is invalid. Import it again in TieZ under Settings → End-to-end encryption.";
+"没有要上传的内容。" = "There’s nothing to upload.";
+"内容太大，单条不能超过 1 MB。" = "The text is too large. Each item must be 1 MB or less.";
+"连接 MQTT 服务器超时（%@），请检查网络、服务器地址和端口。" = "Connecting to the MQTT server timed out (%@). Check your network, server address and port.";
+"连接 MQTT 服务器超时，请检查网络、服务器地址和端口。" = "Connecting to the MQTT server timed out. Check your network, server address and port.";
+"无法连接 MQTT 服务器：%@" = "Can’t connect to the MQTT server: %@";
+"MQTT 服务器的证书无法验证。请确认服务器使用受信任的证书，并且地址与证书一致。" = "The MQTT server’s certificate can’t be verified. Make sure it uses a trusted certificate that matches the server address.";
+"MQTT 服务器断开了连接。" = "The MQTT server closed the connection.";
+"MQTT 服务器不支持这个协议版本。" = "The MQTT server doesn’t support this protocol version.";
+"MQTT 服务器拒绝了客户端 ID。" = "The MQTT server rejected the client ID.";
+"MQTT 服务暂时不可用。" = "The MQTT service is unavailable right now.";
+"MQTT 服务器拒绝连接：用户名或密码错误，或没有权限。" = "The MQTT server refused the connection: wrong username or password, or no permission.";
+"MQTT 服务器拒绝连接（%@）。" = "The MQTT server refused the connection (%@).";
+"MQTT 服务器返回了无法识别的数据。" = "The MQTT server sent data TieZ doesn’t understand.";
+"连接被拒绝，请检查服务器地址、端口和协议。" = "Connection refused. Check the server address, port and protocol.";
+"网络不可用，请检查手机网络。" = "No network connection. Check your device’s network.";
+"找不到这个服务器地址，请确认没有填错。" = "Can’t find this server address. Check that it’s typed correctly.";
+"服务器没有接受 WebSocket 连接，请检查端口和 WS 路径。" = "The server didn’t accept the WebSocket connection. Check the port and WS path.";

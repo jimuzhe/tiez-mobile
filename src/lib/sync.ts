@@ -52,12 +52,21 @@ import {
   type WebDavOpRef,
   type WebDavPaths,
 } from './webdavClient';
-import { publishBatchToMqtt, publishToMqtt, testMqttConnection } from './mqtt_client';
+import { publishBatchToMqtt, publishToMqtt, testMqttConnection as testMqttOverWebSocket } from './mqtt_client';
+import { checkNative, nativeMqttAvailable, publishNative, syncShortcutRelay } from './shortcutRelay';
 
-export { setE2eMismatchListener, testWebDavConnection, testMqttConnection };
+export { setE2eMismatchListener, testWebDavConnection };
+
+/** Tests broker reachability and sign-in with the draft settings, natively where available. */
+export async function testMqttConnection(settings: MobileSyncSettings) {
+  if (!nativeMqttAvailable) return testMqttOverWebSocket(settings);
+  if (!settings.mqttServer.trim()) throw new Error(t("请先填写 MQTT 服务器地址"));
+  await checkNative(settings);
+}
 
 export type PushStrategy = 'mqtt' | 'webdav';
-export type MqttProtocol = 'ws://' | 'wss://';
+// mqtt:// and mqtts:// work only where the native client is (iOS, see shortcutRelay.ts).
+export type MqttProtocol = 'mqtt://' | 'mqtts://' | 'ws://' | 'wss://';
 
 export type MobileSyncSettings = {
   webdavUrl: string;
@@ -1486,6 +1495,8 @@ async function persistMobileSyncSettings(settings: MobileSyncSettings) {
     saveSensitiveSetting(STORAGE_KEYS.mqttPassword, settings.mqttPassword),
     saveSensitiveSetting(STORAGE_KEYS.e2eKey, settings.e2eKey.trim()),
   ]);
+  // The 上传到电脑 shortcut runs without JS, so it reads its own copy of these settings.
+  await syncShortcutRelay(settings).catch((error) => console.warn('[Shortcut] relay sync failed', error));
 }
 
 export async function loadPushClipboardHistory(): Promise<LocalClipboardEntry[]> {
@@ -1923,7 +1934,8 @@ export async function pushClipboardBatchToPc(
 
 export async function pushClipboardBatchToMqtt(entries: LocalClipboardEntry[], settings: MobileSyncSettings) {
   const contents = entries.map((e) => e.content);
-  await publishBatchToMqtt(contents, settings);
+  if (nativeMqttAvailable) await publishNative(settings, contents);
+  else await publishBatchToMqtt(contents, settings);
 }
 
 export { publishToMqtt };
