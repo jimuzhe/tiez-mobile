@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.jimuzhe.tiez",
-      "buildNumber": "19",
+      "buildNumber": "23",
       "entitlements": {
         "com.apple.security.application-groups": [
           "group.com.jimuzhe.tiez.keyboard"

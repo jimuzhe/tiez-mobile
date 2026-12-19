@@ -37,6 +37,7 @@ import {
   uploadTransferChunk,
   uploadTransferChunkBytes,
 } from '../lib/transferApi';
+import { loadLanSenderName } from '../lib/sync';
 import { TRANSFER_FIXTURE } from '../dev/transferFixture';
 
 const TRANSFER_CHUNK_SIZE = 512 * 1024;
@@ -527,7 +528,7 @@ export function useTransferSession() {
     try {
       const response = await sendTransferText(
         connection,
-        { content: text, sender_id: deviceId, sender_name: '手机端' },
+        { content: text, sender_id: deviceId, sender_name: await loadLanSenderName() },
         controller.signal,
       );
       if (!response.ok) {
@@ -577,6 +578,7 @@ export function useTransferSession() {
       }
 
       const totalSize = info.size;
+      const senderName = await loadLanSenderName();
       const totalChunks = Math.max(1, Math.ceil(totalSize / TRANSFER_CHUNK_SIZE));
       const uploadId = Crypto.randomUUID();
 
@@ -600,7 +602,7 @@ export function useTransferSession() {
             total_chunks: totalChunks,
             file_name: name,
             sender_id: deviceId,
-            sender_name: '手机端',
+            sender_name: senderName,
             total_size: totalSize,
             content_type: mimeType,
           };

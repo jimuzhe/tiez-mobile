@@ -54,7 +54,7 @@ object RelaySender {
       return Outcome.FAILED
     }
     return try {
-      MiniMqtt.publish(listOf(MqttMessage.payload(code, config.e2eKey)), config, timeoutMs)
+      MiniMqtt.publish(listOf(MqttMessage.payload(code, config.e2eKey, config.deviceName)), config, timeoutMs)
       Outcome.SENT
     } catch (error: RelayException) {
       Log.w(TAG, "forward failed: ${error.message}")

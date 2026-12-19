@@ -12,12 +12,14 @@ import javax.crypto.spec.SecretKeySpec
  * Byte-compatible with src/lib/e2eCore.ts and modules/tiez-shortcuts/ios/MqttSeal.swift (format v1).
  */
 object MqttMessage {
-  fun payload(text: String, e2eKey: String, nowMs: Long = System.currentTimeMillis()): ByteArray {
+  fun payload(text: String, e2eKey: String, device: String = "", nowMs: Long = System.currentTimeMillis()): ByteArray {
     val key = MqttSeal.key(e2eKey)
     val body = JSONObject()
       .put("msg", text)
       .put("sender", "mobile")
       .put("timestamp", nowMs)
+    // The phone's name, left out when unnamed so older desktops see the same message as before.
+    if (device.isNotBlank()) body.put("device", device.trim())
     if (key != null) body.put("id", MqttSeal.randomHex(8))
     val json = body.toString().toByteArray(Charsets.UTF_8)
     return if (key == null) json else MqttSeal.seal(json, key).toByteArray(Charsets.UTF_8)

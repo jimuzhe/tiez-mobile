@@ -1,6 +1,7 @@
 import { t } from '../i18n/core.ts';
 // View-model helpers for the records list on the home screen.
 import type { LocalClipboardEntry, SyncedEntry } from './sync';
+import { isPhoneSourceApp, phoneNameOf, sanitizeDeviceName } from './deviceNameCore.ts';
 
 export type RecordKind = 'text' | 'image' | 'link' | 'code' | 'rich';
 export type RecordFilter = 'all' | RecordKind;
@@ -74,10 +75,24 @@ export function displayText(record: HomeRecord) {
   return collapsed;
 }
 
-/** Names the desktop and this phone report as the record's origin. */
+let thisPhoneName = '';
+
+/** Kept current by lib/sync.ts whenever the settings load or save. */
+export function setThisPhoneName(name: string) {
+  thisPhoneName = sanitizeDeviceName(name);
+}
+
+/**
+ * Names the desktop and the phones report as the record's origin. A named
+ * phone (`mobile:<name>`) shows its name; this phone, named or not, is "本机".
+ */
 export function sourceLabel(sourceApp: string | undefined) {
   const value = (sourceApp ?? '').trim();
-  if (!value || value === 'mobile') return t("本机");
+  if (!value) return t("本机");
+  if (isPhoneSourceApp(value)) {
+    const name = phoneNameOf(value);
+    return !name || name === thisPhoneName ? t("本机") : name;
+  }
   return value;
 }
 

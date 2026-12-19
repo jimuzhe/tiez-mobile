@@ -12,6 +12,8 @@ type KeyboardModule = {
   isAutoRefreshEnabled(): Promise<boolean>;
   setAutoRefresh(settings: string | null): Promise<void>;
   isKeyboardAdded?(): Promise<boolean>;
+  iosKeyboardAdded?(): Promise<boolean | null>;
+  keyboardFullAccessSeenAt?(): Promise<number | null>;
   isKeyboardSelected?(): Promise<boolean>;
   openKeyboardSettings?(): Promise<void>;
   showInputMethodPicker?(): Promise<void>;
@@ -85,6 +87,33 @@ export async function isAndroidKeyboardAdded(): Promise<boolean> {
     return await keyboard.isKeyboardAdded();
   } catch {
     return false;
+  }
+}
+
+/**
+ * iOS: whether TieZ's keyboard is in Settings → Keyboards. null when iOS doesn't
+ * say (undocumented source, older app build); callers must not block on null.
+ */
+export async function isIosKeyboardAdded(): Promise<boolean | null> {
+  if (Platform.OS !== 'ios' || !keyboard?.iosKeyboardAdded) return null;
+  try {
+    return await keyboard.iosKeyboardAdded();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * iOS: when the keyboard last opened with Full Access, in ms since 1970, or null.
+ * Only "on" can be reported: without Full Access the keyboard can't write it.
+ */
+export async function getIosKeyboardFullAccessSeenAt(): Promise<number | null> {
+  if (Platform.OS !== 'ios' || !keyboard?.keyboardFullAccessSeenAt) return null;
+  try {
+    const seconds = await keyboard.keyboardFullAccessSeenAt();
+    return typeof seconds === 'number' && seconds > 0 ? Math.round(seconds * 1000) : null;
+  } catch {
+    return null;
   }
 }
 

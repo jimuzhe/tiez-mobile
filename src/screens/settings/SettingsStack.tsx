@@ -8,6 +8,7 @@ import { SettingsProvider } from './SettingsModel';
 import SettingsHome from './SettingsHome';
 import CloudSyncSettings from './CloudSyncSettings';
 import EncryptionSettings from './EncryptionSettings';
+import DeviceNameSettings from './DeviceNameSettings';
 import AboutSettings from './AboutSettings';
 import PrivacySettings from './PrivacySettings';
 import KeyboardGuide from './KeyboardGuide';
@@ -17,6 +18,7 @@ export type SettingsStackParamList = {
   SettingsHome: undefined;
   CloudSync: undefined;
   EncryptionSettings: undefined;
+  DeviceName: undefined;
   AboutSettings: undefined;
   KeyboardGuide: undefined;
   Privacy: undefined;
@@ -58,6 +60,7 @@ export default function SettingsStack() {
         />
         <Stack.Screen name="CloudSync" component={CloudSyncSettings} options={{ title: t("云端同步") }} />
         <Stack.Screen name="EncryptionSettings" component={EncryptionSettings} options={{ title: t("端到端加密") }} />
+        <Stack.Screen name="DeviceName" component={DeviceNameSettings} options={{ title: t("电脑上显示的名称") }} />
         <Stack.Screen name="AboutSettings" component={AboutSettings} options={{ title: t("关于 TieZ") }} />
         <Stack.Screen name="Privacy" component={PrivacySettings} options={{ title: t("隐私政策") }} />
         <Stack.Screen name="KeyboardGuide" component={KeyboardGuide} options={{ title: t("添加键盘引导") }} />

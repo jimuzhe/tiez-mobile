@@ -20,7 +20,7 @@ public final class TieZShortcutsModule: Module {
     /// The app's own pushes, with the settings it has in hand.
     AsyncFunction("publish") { (configJSON: String, texts: [String]) async throws in
       let config = try JSONDecoder().decode(MqttRelayConfig.self, from: Data(configJSON.utf8))
-      let payloads = try texts.map { try MqttMessage.payload($0, e2eKey: config.e2eKey) }
+      let payloads = try texts.map { try MqttMessage.payload($0, e2eKey: config.e2eKey, device: config.deviceName) }
       do {
         try await MiniMQTT.publish(payloads, config: config)
       } catch let error as MQTTError {

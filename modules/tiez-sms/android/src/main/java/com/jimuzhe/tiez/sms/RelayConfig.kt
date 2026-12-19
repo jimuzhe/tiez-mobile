@@ -26,6 +26,8 @@ data class RelayConfig(
   val clientId: String,
   val tlsInsecure: Boolean,
   val e2eKey: String,
+  /** Name the computer shows for this phone; "" = unnamed (see src/lib/deviceNameCore.ts). */
+  val deviceName: String = "",
 ) {
   val usesWebSocket get() = protocol.startsWith("ws")
   val usesTls get() = protocol == "mqtts://" || protocol == "wss://"
@@ -43,6 +45,7 @@ data class RelayConfig(
     .put("protocol", protocol).put("host", host).put("port", port).put("path", path)
     .put("username", username).put("password", password).put("topic", topic)
     .put("clientId", clientId).put("tlsInsecure", tlsInsecure).put("e2eKey", e2eKey)
+    .put("deviceName", deviceName)
     .toString()
 
   companion object {
@@ -59,6 +62,8 @@ data class RelayConfig(
         clientId = o.optString("clientId", ""),
         tlsInsecure = o.optBoolean("tlsInsecure", false),
         e2eKey = o.optString("e2eKey", ""),
+        // Missing in a copy written by an older app version.
+        deviceName = o.optString("deviceName", ""),
       )
     }
   }

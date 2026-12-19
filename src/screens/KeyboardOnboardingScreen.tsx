@@ -22,8 +22,10 @@ import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
 import { FontSize, Radius, Space } from '../theme/tokens';
 import {
+  getIosKeyboardFullAccessSeenAt,
   isAndroidKeyboardAdded,
   isAndroidKeyboardSelected,
+  isIosKeyboardAdded,
   openAndroidKeyboardSettings,
   setKeyboardClipboardEnabled,
   showAndroidInputMethodPicker,
@@ -53,6 +55,11 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
   const [step, setStep] = useState<1 | 2>(1);
   const [testValue, setTestValue] = useState('');
   const [androidSelected, setAndroidSelected] = useState(false);
+  // iOS: came back from Settings and the keyboard still isn't listed.
+  const [iosNotAdded, setIosNotAdded] = useState(false);
+  // iOS: the keyboard reported Full Access while this guide was open.
+  const [iosFullAccess, setIosFullAccess] = useState(false);
+  const openedAtRef = useRef(Date.now());
 
   const openedSettingsRef = useRef(false);
   const inputRef = useRef<TextInput>(null);
@@ -71,9 +78,24 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
     }
   }, []);
 
+  // iOS can't be asked directly; when it can't tell (null), coming back from
+  // Settings still moves on, as before, so nobody gets stuck on step 1.
+  const refreshIosStatus = useCallback(async (backFromSettings: boolean) => {
+    if (!IS_IOS) return;
+    const added = await isIosKeyboardAdded();
+    if (added === true || (added === null && backFromSettings)) {
+      setIosNotAdded(false);
+      setStep(2);
+    } else if (added === false && backFromSettings) {
+      setIosNotAdded(true);
+    }
+  }, []);
+
   useEffect(() => {
     if (IS_ANDROID) {
       void refreshAndroidStatus();
+    } else {
+      void refreshIosStatus(false);
     }
     const appSub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
@@ -81,7 +103,7 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
         void refreshAndroidStatus();
       } else if (openedSettingsRef.current) {
         openedSettingsRef.current = false;
-        setStep(2);
+        void refreshIosStatus(true);
       }
     });
     const kbSub = IS_ANDROID ? Keyboard.addListener('keyboardDidShow', () => void refreshAndroidStatus()) : null;
@@ -91,7 +113,20 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
       if (pickerTimerRef.current) clearTimeout(pickerTimerRef.current);
       if (recheckTimerRef.current) clearTimeout(recheckTimerRef.current);
     };
-  }, [refreshAndroidStatus]);
+  }, [refreshAndroidStatus, refreshIosStatus]);
+
+  // The keyboard records Full Access when it opens; check while trying it out.
+  useEffect(() => {
+    if (!IS_IOS || step !== 2 || iosFullAccess) return;
+    const check = () => {
+      void getIosKeyboardFullAccessSeenAt().then((seenAt) => {
+        if (seenAt !== null && seenAt >= openedAtRef.current) setIosFullAccess(true);
+      });
+    };
+    check();
+    const timer = setInterval(check, 1500);
+    return () => clearInterval(timer);
+  }, [step, iosFullAccess]);
 
   const finish = async () => {
     triggerHaptic('light');
@@ -202,6 +237,15 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
             <View style={styles.previewWrap}>
               <KeyboardEnablePreview />
             </View>
+
+            {iosNotAdded ? (
+              <View style={styles.readyRow}>
+                <Feather name="alert-circle" size={16} color={colors.secondaryText} />
+                <Text style={[styles.readyText, { color: colors.secondaryText }]}>
+                  {t("还没检测到 TieZ 键盘，请在设置里点「键盘」打开「剪贴板」")}
+                </Text>
+              </View>
+            ) : null}
           </View>
         ) : (
           <View style={styles.stepBody}>
@@ -246,6 +290,13 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
                 <View style={styles.readyRow}>
                   <Feather name="check-circle" size={16} color={colors.success} />
                   <Text style={[styles.readyText, { color: colors.success }]}>{t("试贴成功")}</Text>
+                </View>
+              ) : null}
+
+              {iosFullAccess ? (
+                <View style={styles.readyRow}>
+                  <Feather name="check-circle" size={16} color={colors.success} />
+                  <Text style={[styles.readyText, { color: colors.success }]}>{t("已允许完全访问")}</Text>
                 </View>
               ) : null}
 

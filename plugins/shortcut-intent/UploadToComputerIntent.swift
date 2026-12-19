@@ -23,7 +23,7 @@ struct UploadToComputerIntent: AppIntent {
     // Both outcomes go into the app's records, where a failed one can be retried.
     do {
       guard let config = try MqttRelayConfig.read() else { throw MQTTError.incompleteConfig }
-      try await MiniMQTT.publish([try MqttMessage.payload(text, e2eKey: config.e2eKey)], config: config)
+      try await MiniMQTT.publish([try MqttMessage.payload(text, e2eKey: config.e2eKey, device: config.deviceName)], config: config)
     } catch {
       ShortcutUploadLog.append(text, sent: false)
       throw error

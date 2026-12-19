@@ -30,6 +30,23 @@ public final class TieZKeyboardModule: Module {
       return hasConfigured ? "unavailable" : "missingConfig"
     }
 
+    // Whether TieZ's keyboard is listed in Settings → Keyboards: true / false,
+    // or nil when iOS doesn't say. `AppleKeyboards` isn't a documented API, so
+    // callers treat nil as "can't tell" and never block the user on it.
+    AsyncFunction("iosKeyboardAdded") { () -> Bool? in
+      Self.keyboardAddedState()
+    }
+
+    // When the keyboard last opened with Full Access (seconds since 1970), or
+    // nil if never seen. Without Full Access the keyboard can't write to the
+    // shared App Group, so it can only ever report "on", never "off".
+    AsyncFunction("keyboardFullAccessSeenAt") { () -> Double? in
+      guard let group = KeyboardHistory.resolvedAppGroup(),
+            let defaults = UserDefaults(suiteName: group),
+            defaults.object(forKey: Self.fullAccessSeenKey) != nil else { return nil }
+      return defaults.double(forKey: Self.fullAccessSeenKey)
+    }
+
     // Reading changeCount and hasStrings never triggers the iOS 16+ system paste banner.
     AsyncFunction("getPasteboardState") { () -> [String: Any] in
       let pasteboard = UIPasteboard.general
@@ -92,6 +109,32 @@ public final class TieZKeyboardModule: Module {
       try KeyboardHistory.write(updated)
       try KeyboardHistory.remove("remote.json")
     }
+  }
+
+  /// Written by the keyboard extension (KeyboardViewController.viewWillAppear).
+  private static let fullAccessSeenKey = "TieZKeyboardFullAccessSeenAt"
+
+  /// Bundle IDs of the keyboard extensions shipped in this app. Read at run
+  /// time because re-signing tools (AltStore, ESign…) rewrite bundle IDs.
+  private static func keyboardExtensionIDs() -> [String] {
+    guard let plugIns = Bundle.main.builtInPlugInsURL,
+          let urls = try? FileManager.default.contentsOfDirectory(at: plugIns, includingPropertiesForKeys: nil)
+    else { return [] }
+    return urls.filter { $0.pathExtension == "appex" }.compactMap { url in
+      guard let bundle = Bundle(url: url),
+            let ext = bundle.object(forInfoDictionaryKey: "NSExtension") as? [String: Any],
+            ext["NSExtensionPointIdentifier"] as? String == "com.apple.keyboard-service"
+      else { return nil }
+      return bundle.bundleIdentifier
+    }
+  }
+
+  private static func keyboardAddedState() -> Bool? {
+    let ids = keyboardExtensionIDs()
+    guard !ids.isEmpty,
+          let enabled = UserDefaults.standard.array(forKey: "AppleKeyboards") as? [String]
+    else { return nil }
+    return enabled.contains { ids.contains($0) }
   }
 
   private static func effectiveClipboardItems(for history: KeyboardHistory) -> [KeyboardClipboardItem] {

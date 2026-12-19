@@ -9,12 +9,15 @@ enum MqttMessage {
     let sender: String
     let timestamp: Int64
     let id: String?
+    /// The phone's name, left out when unnamed (see src/lib/deviceNameCore.ts).
+    let device: String?
   }
 
-  static func payload(_ text: String, e2eKey: String, now: Date = Date()) throws -> Data {
+  static func payload(_ text: String, e2eKey: String, device: String? = nil, now: Date = Date()) throws -> Data {
     let key = try MqttSeal.key(e2eKey)
+    let name = device?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let body = Body(msg: text, sender: "mobile", timestamp: Int64(now.timeIntervalSince1970 * 1000),
-                    id: key == nil ? nil : MqttSeal.randomHex(8))
+                    id: key == nil ? nil : MqttSeal.randomHex(8), device: name.isEmpty ? nil : name)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.withoutEscapingSlashes]
     let json = try encoder.encode(body)

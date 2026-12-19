@@ -55,6 +55,8 @@ import {
 import { publishBatchToMqtt, publishToMqtt, testMqttConnection as testMqttOverWebSocket } from './mqtt_client';
 import { checkNative, nativeMqttAvailable, publishNative, syncShortcutRelay, takeShortcutUploads } from './shortcutRelay';
 import { buildRecordEdit, type RecordEdit } from './recordEdit';
+import { phoneSourceApp, sanitizeDeviceName } from './deviceNameCore';
+import { setThisPhoneName } from './records';
 
 export { setE2eMismatchListener, testWebDavConnection };
 
@@ -87,6 +89,8 @@ export type MobileSyncSettings = {
   e2eKey: string;
   autoPushOnLaunch: boolean;
   pushStrategy: PushStrategy;
+  /** Name the computer shows for this phone; '' = a generic "手机". See lib/deviceNameCore.ts. */
+  deviceName: string;
 };
 
 export type SyncedEntry = {
@@ -182,6 +186,7 @@ export const STORAGE_KEYS = {
   e2eKey: 'mobile.e2e_key',
   autoPushOnLaunch: 'mobile.auto_push_on_launch',
   pushStrategy: 'mobile.push_strategy',
+  deviceName: 'mobile.device_name',
   pushHistory: 'mobile.push_clipboard_history',
   webdavDeviceId: 'mobile.cloud_sync_webdav_device_id',
   webdavLocalSeq: 'mobile.cloud_sync_webdav_local_seq',
@@ -220,6 +225,7 @@ const DEFAULT_SETTINGS: MobileSyncSettings = {
   e2eKey: '',
   autoPushOnLaunch: false,
   pushStrategy: 'mqtt',
+  deviceName: '',
 };
 
 const MAX_LOCAL_SYNC_ITEMS = 200;
@@ -1105,12 +1111,12 @@ function mergeCloudItems(current: CloudSyncItem[], incoming: CloudSyncItem[], ma
   return capCloudItemsWithTombstones(Array.from(merged.values()), maxItems);
 }
 
-function localEntryToCloudItem(entry: LocalClipboardEntry): CloudSyncItem {
+function localEntryToCloudItem(entry: LocalClipboardEntry, sourceApp: string): CloudSyncItem {
   const content = entry.content.trim();
   return normalizeCloudItem({
     content_type: 'text',
     content,
-    source_app: 'mobile',
+    source_app: sourceApp,
     timestamp: entry.createdAt,
     preview: content.slice(0, 160),
   });
@@ -1156,7 +1162,9 @@ async function syncEntriesToWebDavIncrementally(
   settings: MobileSyncSettings,
 ) {
   if (!entries.length || !isWebDavConfigured(settings)) return;
-  return pushOwnCloudItems(entries.map((entry) => localEntryToCloudItem(entry)), settings);
+  // `mobile`, or `mobile:<name>` when this phone was given a name to show on the computer.
+  const sourceApp = phoneSourceApp(settings.deviceName);
+  return pushOwnCloudItems(entries.map((entry) => localEntryToCloudItem(entry, sourceApp)), settings);
 }
 
 /** Adds items to this phone's WebDAV snapshot and publishes them as a new ops batch. */
@@ -1414,6 +1422,7 @@ export async function loadMobileSyncSettings(): Promise<MobileSyncSettings> {
     e2eKey,
     autoPushOnLaunch,
     pushStrategy,
+    deviceName,
   ] = await Promise.all([
     AsyncStorage.getItem(STORAGE_KEYS.webdavUrl),
     loadSensitiveSetting(STORAGE_KEYS.webdavUsername),
@@ -1431,8 +1440,10 @@ export async function loadMobileSyncSettings(): Promise<MobileSyncSettings> {
     loadSensitiveSetting(STORAGE_KEYS.e2eKey),
     AsyncStorage.getItem(STORAGE_KEYS.autoPushOnLaunch),
     AsyncStorage.getItem(STORAGE_KEYS.pushStrategy),
+    AsyncStorage.getItem(STORAGE_KEYS.deviceName),
   ]);
 
+  setThisPhoneName(deviceName ?? '');
   return {
     webdavUrl: webdavUrl ?? DEFAULT_SETTINGS.webdavUrl,
     webdavUsername: webdavUsername ?? DEFAULT_SETTINGS.webdavUsername,
@@ -1450,6 +1461,7 @@ export async function loadMobileSyncSettings(): Promise<MobileSyncSettings> {
     e2eKey: e2eKey ?? DEFAULT_SETTINGS.e2eKey,
     autoPushOnLaunch: autoPushOnLaunch === 'true',
     pushStrategy: (pushStrategy as PushStrategy) ?? DEFAULT_SETTINGS.pushStrategy,
+    deviceName: sanitizeDeviceName(deviceName),
   };
 }
 
@@ -1549,7 +1561,9 @@ async function persistMobileSyncSettings(settings: MobileSyncSettings) {
     [STORAGE_KEYS.mqttTlsInsecure, String(settings.mqttTlsInsecure)],
     [STORAGE_KEYS.autoPushOnLaunch, String(settings.autoPushOnLaunch)],
     [STORAGE_KEYS.pushStrategy, settings.pushStrategy],
+    [STORAGE_KEYS.deviceName, sanitizeDeviceName(settings.deviceName)],
   ]);
+  setThisPhoneName(settings.deviceName);
   await Promise.all([
     saveSensitiveSetting(STORAGE_KEYS.webdavUsername, settings.webdavUsername.trim()),
     saveSensitiveSetting(STORAGE_KEYS.webdavPassword, settings.webdavPassword),
@@ -1918,6 +1932,12 @@ export async function fetchWebDavEntries(settings: MobileSyncSettings): Promise<
   return visibleEntries(pulledItems);
 }
 
+/** sender_name for LAN sends: this phone's name, or the generic one the computer maps to "手机". */
+export async function loadLanSenderName() {
+  const stored = await AsyncStorage.getItem(STORAGE_KEYS.deviceName).catch(() => null);
+  return sanitizeDeviceName(stored) || '手机端';
+}
+
 export async function syncClipboardTextToPc(content: string, timeoutMs = LAN_PUSH_TIMEOUT_MS) {
   const rawConnection = await loadStoredTransferConnection();
   if (!rawConnection?.trim()) {
@@ -1933,7 +1953,7 @@ export async function syncClipboardTextToPc(content: string, timeoutMs = LAN_PUS
       {
         content,
         sender_id: 'mobile-home-sync',
-        sender_name: '手机端',
+        sender_name: await loadLanSenderName(),
       },
       controller.signal,
     );

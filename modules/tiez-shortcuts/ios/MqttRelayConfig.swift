@@ -18,6 +18,9 @@ struct MqttRelayConfig: Codable {
   let clientId: String
   let tlsInsecure: Bool
   let e2eKey: String
+  /// Name the computer shows for this phone; nil or "" = unnamed. Optional so a copy
+  /// written by an older app version still decodes.
+  let deviceName: String?
 
   var usesWebSocket: Bool { self.protocol.hasPrefix("ws") }
   var usesTLS: Bool { self.protocol == "mqtts://" || self.protocol == "wss://" }

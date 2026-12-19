@@ -64,6 +64,10 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     return button
   }()
   private let symbols = UIStackView()
+  private lazy var pageKey = makePadKey(action: true)
+  private lazy var spaceKey = makePadKey(action: true)
+  private var characterKeys: [(key: UIButton, number: String, symbol: String)] = []
+  private var showingPunctuation = false
   private let modeKey = UIButton(type: .system)
   private lazy var refreshKey = IconKeyButton(symbol: "arrow.clockwise", pointSize: 16, accessibility: localized("立即刷新同步"))
   private lazy var deleteKey = IconKeyButton(symbol: "delete.left", pointSize: 18, accessibility: localized("删除"))
@@ -86,6 +90,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     inputModeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
 
     modeKey.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+    modeKey.setContentHuggingPriority(.defaultHigh, for: .horizontal)
     modeKey.addAction(UIAction { [weak self] _ in
       guard let self else { return }
       self.feedback.key()
@@ -137,7 +142,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     history.addSubview(table)
     history.addSubview(symbols)
     configureSymbols()
-    pin(symbols, to: history, inset: 6)
+    pin(symbols, to: history)
     showSymbols(false)
 
     table.backgroundColor = .clear
@@ -186,15 +191,14 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     refreshKey.accessibilityLabel = localized("立即刷新同步")
     refreshKey.accessibilityHint = localized("马上重新拉取剪贴板同步")
     deleteKey.accessibilityLabel = localized("删除")
-    for case let row as UIStackView in symbols.arrangedSubviews {
-      for case let key as UIButton in row.arrangedSubviews where key.tag == 32 {
-        key.setTitle(localized("空格"), for: .normal)
-      }
+    // The setup guide can confirm Full Access only when the keyboard can write to the App Group.
+    if hasFullAccess {
+      KeyboardLocale.preferences?.set(Date().timeIntervalSince1970, forKey: "TieZKeyboardFullAccessSeenAt")
     }
     refreshStatus = nil
     clearCopyStatus()
     showHistory(try? KeyboardHistory.read())
-    showSymbols(items.isEmpty)
+    showSymbols(false)
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -270,35 +274,87 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     deleteTimer = nil
   }
 
-  // Always available, including on a fresh install without a shared history.
+  // Keep the same 4 × 4 touch targets when switching between numbers and punctuation.
   private func configureSymbols() {
     symbols.axis = .vertical
     symbols.distribution = .fillEqually
-    symbols.spacing = 6
-    for keys in ["12345", "67890", "，。？！、", "@./-_", "：；（） "] {
-      let row = UIStackView()
+    symbols.spacing = 7
+    symbols.isLayoutMarginsRelativeArrangement = true
+    symbols.directionalLayoutMargins = .init(top: 7, leading: 8, bottom: 7, trailing: 8)
+    symbols.backgroundColor = .systemGray5
+    symbols.semanticContentAttribute = .forceLeftToRight
+
+    func inputKey(_ number: String, _ symbol: String) -> UIButton {
+      let key = makePadKey()
+      characterKeys.append((key, number, symbol))
+      key.addAction(UIAction { [weak self, weak key] _ in
+        guard let text = key?.currentTitle else { return }
+        self?.feedback.key()
+        self?.textDocumentProxy.insertText(text)
+      }, for: .touchUpInside)
+      return key
+    }
+
+    pageKey.addAction(UIAction { [weak self] _ in
+      guard let self else { return }
+      self.feedback.key()
+      self.setPunctuation(!self.showingPunctuation)
+    }, for: .touchUpInside)
+    spaceKey.addAction(UIAction { [weak self] _ in
+      self?.feedback.key()
+      self?.textDocumentProxy.insertText(" ")
+    }, for: .touchUpInside)
+
+    let rows = [
+      [inputKey("1", "，"), inputKey("2", "。"), inputKey("3", "？"), inputKey("-", "！")],
+      [inputKey("4", "："), inputKey("5", "；"), inputKey("6", "、"), inputKey("/", "@")],
+      [inputKey("7", "（"), inputKey("8", "）"), inputKey("9", "-"), inputKey("@", "_")],
+      [pageKey, inputKey("0", "."), inputKey(".", "/"), spaceKey],
+    ]
+    for keys in rows {
+      let row = UIStackView(arrangedSubviews: keys)
+      row.semanticContentAttribute = .forceLeftToRight
       row.distribution = .fillEqually
-      row.spacing = 6
-      for character in keys {
-        let text = String(character)
-        let key = UIButton(type: .system)
-        if text == " " { key.tag = 32 }
-        key.setTitle(text == " " ? localized("空格") : text, for: .normal)
-        key.titleLabel?.font = KeyboardTheme.body
-        key.tintColor = KeyboardTheme.textPrimary
-        key.backgroundColor = KeyboardTheme.fill
-        key.layer.cornerRadius = 6
-        key.addAction(UIAction { [weak self] _ in
-          self?.feedback.key()
-          self?.textDocumentProxy.insertText(text)
-        }, for: .touchUpInside)
-        row.addArrangedSubview(key)
-      }
+      row.spacing = 7
       symbols.addArrangedSubview(row)
     }
   }
 
+  private func makePadKey(action: Bool = false) -> UIButton {
+    let key = UIButton(type: .system)
+    key.tintColor = KeyboardTheme.textPrimary
+    key.backgroundColor = UIColor { traits in
+      if traits.userInterfaceStyle == .dark {
+        return UIColor(white: action ? 0.23 : 0.34, alpha: 1)
+      }
+      return action ? .systemGray4 : .white
+    }
+    key.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
+    key.titleLabel?.adjustsFontSizeToFitWidth = true
+    key.titleLabel?.minimumScaleFactor = 0.8
+    key.layer.cornerRadius = 10
+    key.layer.cornerCurve = .continuous
+    key.layer.shadowOffset = CGSize(width: 0, height: 1)
+    key.layer.shadowOpacity = 0.18
+    key.layer.shadowRadius = 0.5
+    return key
+  }
+
+  private func setPunctuation(_ visible: Bool) {
+    showingPunctuation = visible
+    pageKey.setTitle(visible ? "123" : localized("符号"), for: .normal)
+    spaceKey.setTitle(localized("空格"), for: .normal)
+    for (key, number, symbol) in characterKeys {
+      let text = visible ? symbol : number
+      key.setTitle(text, for: .normal)
+      key.titleLabel?.font = text.first?.isNumber == true
+        ? .monospacedDigitSystemFont(ofSize: 24, weight: .regular)
+        : .systemFont(ofSize: 21, weight: .medium)
+    }
+  }
+
   private func showSymbols(_ visible: Bool) {
+    if visible { setPunctuation(false) }
     symbols.isHidden = !visible
     table.isHidden = visible
     modeKey.setTitle(visible ? localized("记录") : "123", for: .normal)

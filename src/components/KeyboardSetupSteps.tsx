@@ -20,6 +20,7 @@ import { FontSize, Radius, Space } from '../theme/tokens';
 import {
   isAndroidKeyboardAdded,
   isAndroidKeyboardSelected,
+  isIosKeyboardAdded,
   openAndroidKeyboardSettings,
   setKeyboardClipboardEnabled,
   showAndroidInputMethodPicker,
@@ -83,9 +84,15 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
   const [testValue, setTestValue] = useState('');
   const [androidAdded, setAndroidAdded] = useState<boolean | null>(null);
   const [androidSelected, setAndroidSelected] = useState(false);
+  const [iosAdded, setIosAdded] = useState<boolean | null>(null);
 
   const refreshStatus = useCallback(() => {
-    if (!IS_ANDROID) return;
+    if (!IS_ANDROID) {
+      isIosKeyboardAdded()
+        .then(setIosAdded)
+        .catch(() => {});
+      return;
+    }
     isAndroidKeyboardAdded()
       .then(setAndroidAdded)
       .catch(() => {});
@@ -101,20 +108,20 @@ export default function KeyboardSetupSteps({ onPrepareKeyboard, onProgressChange
   );
 
   useEffect(() => {
-    if (!IS_ANDROID) return;
     const appSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') refreshStatus();
     });
-    const kbSub = Keyboard.addListener('keyboardDidShow', refreshStatus);
+    const kbSub = IS_ANDROID ? Keyboard.addListener('keyboardDidShow', refreshStatus) : null;
     return () => {
       appSub.remove();
-      kbSub.remove();
+      kbSub?.remove();
       if (pickerTimerRef.current) clearTimeout(pickerTimerRef.current);
       if (recheckTimerRef.current) clearTimeout(recheckTimerRef.current);
     };
   }, [refreshStatus]);
 
-  const step1Done = IS_ANDROID && androidAdded === true;
+  // iOS: null (can't tell) leaves step 1 unticked, as before.
+  const step1Done = IS_ANDROID ? androidAdded === true : iosAdded === true;
   const step2Done = testValue.trim().length > 0 || (IS_ANDROID && androidSelected);
 
   useEffect(() => {

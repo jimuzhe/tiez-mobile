@@ -14,6 +14,21 @@ class RelayCoreTest {
     assertEquals("tze1:VFpFMQcHBwcHBwcHBwcHBycS77ABpLnMRpRLmSeMWm0BOg2A4YfVgdt5cnM=", sealed)
   }
 
+  @Test fun payloadNamesThePhoneOnlyWhenNamed() {
+    val named = org.json.JSONObject(String(MqttMessage.payload("123456", "", " 工作机 ", nowMs = 1)))
+    assertEquals("mobile", named.getString("sender"))
+    assertEquals("工作机", named.getString("device"))
+    val unnamed = org.json.JSONObject(String(MqttMessage.payload("123456", "", "  ", nowMs = 1)))
+    assertEquals(false, unnamed.has("device"))
+  }
+
+  @Test fun relayConfigKeepsTheNameAndReadsOldCopies() {
+    val json = """{"protocol":"wss://","host":"h","port":443,"topic":"t","e2eKey":""}"""
+    assertEquals("", RelayConfig.fromJson(json).deviceName)
+    val named = RelayConfig.fromJson(json).copy(deviceName = "工作机")
+    assertEquals("工作机", RelayConfig.fromJson(named.toJson()).deviceName)
+  }
+
   @Test fun keyAcceptsUrlSafePaddedAndRejectsWrongLength() {
     val standard = MqttSeal.key("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")!!
     val urlSafe = MqttSeal.key(Base64Lite.encode(ByteArray(32) { it.toByte() }).replace('+', '-').replace('/', '_'))!!

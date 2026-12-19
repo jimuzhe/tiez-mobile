@@ -180,6 +180,13 @@ export default function SettingsHome({ navigation }: Props) {
             />
           }
         />
+        <Row
+          icon="smartphone"
+          label={t("电脑上显示的名称")}
+          value={sync?.deviceName || t("未设置")}
+          chevron
+          onPress={() => navigation.navigate('DeviceName')}
+        />
         {s.hasSavedE2eKey ? (
           <Row
             icon="lock"

@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { t } from '../i18n/core';
+import { sanitizeDeviceName } from './deviceNameCore';
 import { mqttEndpoint } from './mqttUrl';
 import { smsRelay } from './smsForwarding';
 import type { MobileSyncSettings } from './sync';
@@ -48,6 +49,8 @@ export function relayConfigFrom(settings: MobileSyncSettings) {
     clientId: settings.mqttClientId.trim(),
     tlsInsecure: settings.mqttTlsInsecure,
     e2eKey: settings.e2eKey.trim(),
+    /** '' = unnamed; the native senders then omit `device`, like lib/mqtt_client.ts. */
+    deviceName: sanitizeDeviceName(settings.deviceName),
   };
 }
 

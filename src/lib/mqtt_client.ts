@@ -3,6 +3,7 @@ import mqtt, { type MqttClient } from 'mqtt';
 import type { MobileSyncSettings } from './sync';
 import { parseE2eKey, sealMqttMessage } from './e2e';
 import { buildMqttUrl } from './mqttUrl';
+import { buildMqttMessage } from './deviceNameCore';
 
 const MQTT_CONNECT_TIMEOUT_MS = 10_000;
 const MQTT_PUBLISH_TIMEOUT_MS = 12_000;
@@ -35,7 +36,7 @@ function scheduleIdleClose(entry: PooledClient) {
 
 /** The message the desktop expects; sealed when an end-to-end key is set. */
 function buildPayload(content: string, settings: MobileSyncSettings) {
-  const message = { msg: content, sender: 'mobile', timestamp: Date.now() };
+  const message = buildMqttMessage(content, settings.deviceName);
   const keys = parseE2eKey(settings.e2eKey);
   return keys ? sealMqttMessage(keys, message) : JSON.stringify(message);
 }
