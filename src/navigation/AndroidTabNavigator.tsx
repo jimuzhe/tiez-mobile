@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, type ImageSourcePropType, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   createNavigatorFactory,
   type DefaultNavigatorOptions,
@@ -13,7 +13,6 @@ import {
   type TypedNavigator,
   useNavigationBuilder,
 } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
@@ -22,8 +21,8 @@ import { AndroidTabBarHeightContext } from '../lib/tabBarInset';
 
 export type AndroidTabNavigationOptions = {
   title?: string;
-  icon?: keyof typeof Ionicons.glyphMap;
-  iconOutline?: keyof typeof Ionicons.glyphMap;
+  icon?: ImageSourcePropType;
+  iconActive?: ImageSourcePropType;
 };
 
 type AndroidTabNavigationEventMap = {
@@ -133,9 +132,9 @@ function AndroidTabNavigatorView({
                   const isFocused = index === state.index;
                   const options = descriptors[route.key].options;
                   const label = options.title ?? route.name;
-                  const iconName = isFocused
-                    ? (options.icon ?? 'ellipse')
-                    : (options.iconOutline ?? options.icon ?? 'ellipse-outline');
+                  const iconSource = isFocused
+                    ? (options.iconActive ?? options.icon)
+                    : (options.icon ?? options.iconActive);
 
                   const onPress = () => {
                     triggerHaptic('light');
@@ -161,7 +160,14 @@ function AndroidTabNavigatorView({
                       accessibilityLabel={label}
                       style={({ pressed }) => [styles.tabItem, pressed && styles.tabPressed]}
                     >
-                      <Ionicons name={iconName} size={22} color={isFocused ? activeTint : inactiveTint} />
+                      {iconSource ? (
+                        <Image
+                          source={iconSource}
+                          fadeDuration={0}
+                          resizeMode="contain"
+                          style={[styles.tabIcon, { tintColor: isFocused ? activeTint : inactiveTint }]}
+                        />
+                      ) : null}
                       <Text
                         style={[
                           styles.tabLabel,
@@ -237,6 +243,10 @@ const styles = StyleSheet.create({
   },
   tabPressed: {
     transform: [{ scale: 0.94 }],
+  },
+  tabIcon: {
+    width: 25,
+    height: 25,
   },
   tabLabel: {
     fontSize: 11,

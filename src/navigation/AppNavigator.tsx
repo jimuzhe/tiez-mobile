@@ -24,7 +24,6 @@ import ScannerScreen from '../screens/ScannerScreen';
 import SettingsStack, { type SettingsStackParamList } from '../screens/settings/SettingsStack';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
-import { useDarkTabBar } from '../lib/tabBarChrome';
 import { setRecordSearch } from '../lib/recordSearch';
 import { HAS_LIQUID_GLASS } from '../components/FloatingSurface';
 import {
@@ -58,17 +57,26 @@ const Tab = createNativeBottomTabNavigator<TabParamList>();
 const AndroidTab = createAndroidTabNavigator<TabParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
-// iOS uses SF Symbols so the system styles them (Liquid Glass on iOS 26+,
-// the classic bar before). Android gets Material icons in a Material bar.
+// Custom rounded icon set shared by iOS (template UITabBarItem images) and
+// Android (tinted Image), switching between outline and filled states.
 const TAB_ICONS = {
-  Home: { sf: 'doc.on.clipboard.fill', android: require('../../assets/tabs/records.png') },
-  Scanner: { sf: 'paperplane.fill', android: require('../../assets/tabs/transfer.png') },
-  Settings: { sf: 'gearshape.fill', android: require('../../assets/tabs/settings.png') },
+  Home: {
+    inactive: require('../../assets/tabs/records.png'),
+    active: require('../../assets/tabs/records-active.png'),
+  },
+  Scanner: {
+    inactive: require('../../assets/tabs/transfer.png'),
+    active: require('../../assets/tabs/transfer-active.png'),
+  },
+  Settings: {
+    inactive: require('../../assets/tabs/settings.png'),
+    active: require('../../assets/tabs/settings-active.png'),
+  },
 } as const;
 
 function tabIcon(name: keyof typeof TAB_ICONS) {
   const icon = TAB_ICONS[name];
-  return () => (Platform.OS === 'ios' ? { sfSymbol: icon.sf } : icon.android);
+  return ({ focused }: { focused: boolean }) => (focused ? icon.active : icon.inactive);
 }
 
 // Before iOS 26 the search field is drawn on the page colour, where the
@@ -133,7 +141,6 @@ function HomeStackScreen() {
 function Tabs() {
   useLanguage();
   const { colors } = useTheme();
-  const darkChrome = useDarkTabBar() && !HAS_LIQUID_GLASS;
   const { triggerHaptic } = useHaptics();
 
   if (Platform.OS === 'android') {
@@ -142,35 +149,30 @@ function Tabs() {
         <AndroidTab.Screen
           name="Home"
           component={HomeStackScreen}
-          options={{ title: t("记录"), icon: 'clipboard', iconOutline: 'clipboard-outline' }}
+          options={{ title: t("记录"), icon: TAB_ICONS.Home.inactive, iconActive: TAB_ICONS.Home.active }}
         />
         <AndroidTab.Screen
           name="Scanner"
           component={ScannerScreen}
-          options={{ title: t("互传"), icon: 'paper-plane', iconOutline: 'paper-plane-outline' }}
+          options={{ title: t("互传"), icon: TAB_ICONS.Scanner.inactive, iconActive: TAB_ICONS.Scanner.active }}
         />
         <AndroidTab.Screen
           name="Settings"
           component={SettingsStack}
-          options={{ title: t("设置"), icon: 'settings', iconOutline: 'settings-outline' }}
+          options={{ title: t("设置"), icon: TAB_ICONS.Settings.inactive, iconActive: TAB_ICONS.Settings.active }}
         />
       </AndroidTab.Navigator>
     );
   }
 
   // Liquid Glass already samples what's behind it once Appearance matches the
-  // app theme. Classic iOS needs an explicit bar colour or it stays stuck on
-  // the system light material.
-  const tabBarBackground = darkChrome
-    ? '#000000'
-    : HAS_LIQUID_GLASS
-      ? undefined
-      : colors.tabBarBackground;
+  // app theme. Classic iOS keeps the theme's bar colour across every tab
+  // (including the scanner) without inverting to black.
+  const tabBarBackground = HAS_LIQUID_GLASS ? undefined : colors.tabBarBackground;
   return (
     <Tab.Navigator
-      tabBarActiveTintColor={darkChrome ? '#0a84ff' : colors.accent}
-      tabBarInactiveTintColor={darkChrome ? '#aeaeb2' : colors.secondaryText}
-      translucent={darkChrome ? false : undefined}
+      tabBarActiveTintColor={colors.accent}
+      tabBarInactiveTintColor={colors.secondaryText}
       tabBarStyle={tabBarBackground ? { backgroundColor: tabBarBackground } : undefined}
       screenListeners={{ tabPress: () => triggerHaptic('light') }}
     >

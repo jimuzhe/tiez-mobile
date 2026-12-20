@@ -1,6 +1,6 @@
-// Lets a screen ask for a dark tab bar while it shows full-screen dark
-// content (the 互传 camera). Only systems with a solid bar need it: iOS 26+
-// draws a glass bar that already adapts to what's behind it.
+// Lets a screen ask for a dark tab bar on Android while it shows full-screen
+// dark content (the 互传 camera). iOS keeps the theme's tab bar consistent
+// across tabs instead of inverting on the scanner.
 import { useSyncExternalStore } from 'react';
 
 let dark = false;
