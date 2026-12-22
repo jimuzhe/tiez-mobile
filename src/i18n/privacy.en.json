@@ -1,6 +1,6 @@
 {
   "title": "TieZ for iOS Privacy Policy",
-  "date": "December 16, 2026",
+  "date": "December 22, 2026",
   "contact": "tiez@name666.top",
   "sections": [
     {
@@ -21,7 +21,7 @@
     },
     {
       "heading": "Updates and feedback",
-      "body": "Apple manages updates for the App Store release. Automatic and manual update checks in beta builds send the platform, version and channel to tiezapp.com. The server also sees your IP address. Update requests contain no clipboard content. TieZ includes no advertising or cross-app tracking. External sites and services such as our website, GitHub and QQ have their own privacy policies. Please leave passwords, keys and private clips out of feedback."
+      "body": "Apple manages updates for the App Store release. Automatic and manual update checks in beta builds send the platform, version and channel to api.tiezapp.com. The server also sees your IP address. Update requests contain no clipboard content. TieZ includes no advertising or cross-app tracking. External sites and services such as our website, GitHub and QQ have their own privacy policies. Please leave passwords, keys and private clips out of feedback."
     },
     {
       "heading": "Retention and deletion",

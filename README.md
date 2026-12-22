@@ -98,7 +98,7 @@ iOS 键盘由 Expo 预构建生成，需要原生构建。签名时将 App Group
 
 ### 更新通道
 
-Android 和 iOS 测试版通过 `https://tiezapp.com/api/v1/latest-version` 检查更新：
+Android 和 iOS 测试版通过 `https://api.tiezapp.com/api/v1/latest-version` 检查更新：
 
 - `production` 构建使用 `stable` 通道。
 - `beta`、`preview`、`ipa` 和开发构建使用 `beta` 通道。

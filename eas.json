@@ -9,13 +9,13 @@
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_TIEZ_RELEASE_CHANNEL": "beta",
-        "EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT": "https://tiezapp.com/api/v1/latest-version"
+        "EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT": "https://api.tiezapp.com/api/v1/latest-version"
       }
     },
     "preview": {
       "env": {
         "EXPO_PUBLIC_TIEZ_RELEASE_CHANNEL": "beta",
-        "EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT": "https://tiezapp.com/api/v1/latest-version"
+        "EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT": "https://api.tiezapp.com/api/v1/latest-version"
       },
       "android": {
         "buildType": "apk"
@@ -27,7 +27,7 @@
     "ipa": {
       "env": {
         "EXPO_PUBLIC_TIEZ_RELEASE_CHANNEL": "beta",
-        "EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT": "https://tiezapp.com/api/v1/latest-version"
+        "EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT": "https://api.tiezapp.com/api/v1/latest-version"
       },
       "ios": {
         "distribution": "internal"
@@ -38,7 +38,7 @@
       "ios": { "distribution": "store", "simulator": false },
       "env": {
         "EXPO_PUBLIC_TIEZ_RELEASE_CHANNEL": "beta",
-        "EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT": "https://tiezapp.com/api/v1/latest-version"
+        "EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT": "https://api.tiezapp.com/api/v1/latest-version"
       },
       "android": {
         "buildType": "apk"
@@ -49,7 +49,7 @@
       "ios": { "distribution": "store", "simulator": false },
       "env": {
         "EXPO_PUBLIC_TIEZ_RELEASE_CHANNEL": "stable",
-        "EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT": "https://tiezapp.com/api/v1/latest-version"
+        "EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT": "https://api.tiezapp.com/api/v1/latest-version"
       },
       "android": {
         "buildType": "apk"

@@ -18,7 +18,7 @@ export interface ReleaseInfo {
   checksumSha256?: string;
 }
 
-const DEFAULT_UPDATE_ENDPOINT = 'https://tiezapp.com/api/v1/latest-version';
+const DEFAULT_UPDATE_ENDPOINT = 'https://api.tiezapp.com/api/v1/latest-version';
 const REQUEST_TIMEOUT_MS = 12_000;
 const AUTO_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const LAST_AUTO_CHECK_KEY = 'tiez:last-auto-update-check';
