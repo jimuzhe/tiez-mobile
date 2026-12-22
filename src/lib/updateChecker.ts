@@ -3,6 +3,7 @@ import { Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import packageJson from '../../package.json';
 import { showAlert } from '../components/AppDialog';
+import { ApiTimeoutError, requestFirst, updateEndpoints } from './apiRequest';
 
 export type ReleaseChannel = 'stable' | 'beta';
 
@@ -18,8 +19,6 @@ export interface ReleaseInfo {
   checksumSha256?: string;
 }
 
-const DEFAULT_UPDATE_ENDPOINT = 'https://api.tiezapp.com/api/v1/latest-version';
-const REQUEST_TIMEOUT_MS = 12_000;
 const AUTO_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const LAST_AUTO_CHECK_KEY = 'tiez:last-auto-update-check';
 
@@ -30,8 +29,7 @@ export const RELEASE_CHANNEL: ReleaseChannel =
 // respond with desktop manifests even when asked for an iOS release.
 export const USE_APP_STORE_UPDATES = Platform.OS === 'ios' && RELEASE_CHANNEL === 'stable';
 
-const UPDATE_ENDPOINT =
-  process.env.EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT?.trim() || DEFAULT_UPDATE_ENDPOINT;
+const UPDATE_ENDPOINTS = updateEndpoints(process.env.EXPO_PUBLIC_TIEZ_UPDATE_ENDPOINT);
 
 function getAndroidArch(): string {
   const supportedAbis = ((Platform.constants as { SupportedAbis?: string[] }).SupportedAbis || [])
@@ -55,11 +53,12 @@ function getUpdateTarget(): { target: string; arch?: string } | null {
   return null;
 }
 
-function buildUpdateUrl(currentVersion: string): string | null {
-  const platformTarget = getUpdateTarget();
-  if (!platformTarget) return null;
-
-  const url = new URL(UPDATE_ENDPOINT);
+function buildUpdateUrl(
+  endpoint: string,
+  platformTarget: { target: string; arch?: string },
+  currentVersion: string,
+): string {
+  const url = new URL(endpoint);
   url.searchParams.set('target', platformTarget.target);
   if (platformTarget.arch) url.searchParams.set('arch', platformTarget.arch);
   url.searchParams.set('current_version', currentVersion);
@@ -115,38 +114,34 @@ function parseReleaseInfo(payload: unknown): ReleaseInfo {
 }
 
 /**
- * 请求 TieZ 动态更新接口。204 表示当前通道没有更高版本。
+ * 请求 TieZ 动态更新接口，主地址不可用时改用备用地址。204 表示当前通道没有更高版本。
  */
 export async function fetchLatestRelease(
   currentVersion = packageJson.version,
 ): Promise<ReleaseInfo | null> {
-  const requestUrl = buildUpdateUrl(currentVersion);
-  if (!requestUrl) {
+  const platformTarget = getUpdateTarget();
+  if (!platformTarget) {
     throw new Error(t("暂不支持在 {0} 上检查原生应用更新", Platform.OS));
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const endpoints = UPDATE_ENDPOINTS.map(endpoint => ({
+    ...endpoint,
+    url: buildUpdateUrl(endpoint.url, platformTarget, currentVersion),
+  }));
 
   try {
-    const response = await fetch(requestUrl, {
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
+    return await requestFirst(endpoints, async response => {
+      if (response.status === 204) return null;
+      if (!response.ok) {
+        throw new Error(t("更新服务器请求失败（{0}）", response.status));
+      }
+      return parseReleaseInfo(await response.json());
     });
-
-    if (response.status === 204) return null;
-    if (!response.ok) {
-      throw new Error(t("更新服务器请求失败（{0}）", response.status));
-    }
-
-    return parseReleaseInfo(await response.json());
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
+    if (error instanceof ApiTimeoutError) {
       throw new Error(t("检查更新超时，请稍后重试"));
     }
     throw error;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 

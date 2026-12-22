@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "validate:versions": "node scripts/validate-versions.mjs",
     "test:e2e": "node --experimental-strip-types scripts/e2e-vectors.test.mts && node --experimental-strip-types scripts/lan-vectors.test.mts",
-    "test": "npm run test:e2e && node --experimental-strip-types scripts/mqtt-url.test.mts && node --experimental-strip-types scripts/config-qr.test.mts && node --experimental-strip-types scripts/core-utils.test.mts && node --experimental-strip-types scripts/device-name.test.mts && node --experimental-strip-types scripts/i18n.test.mts",
+    "test": "npm run test:e2e && node --experimental-strip-types scripts/api-request.test.mts && node --experimental-strip-types scripts/mqtt-url.test.mts && node --experimental-strip-types scripts/config-qr.test.mts && node --experimental-strip-types scripts/core-utils.test.mts && node --experimental-strip-types scripts/device-name.test.mts && node --experimental-strip-types scripts/i18n.test.mts",
     "ios:privacy": "node scripts/ios-privacy.mjs",
     "ios:check-archive": "bash scripts/check-ios-archive.sh",
     "release:stable:android": "node scripts/build-release.mjs android stable",
