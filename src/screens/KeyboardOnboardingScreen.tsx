@@ -354,6 +354,9 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
             >
               <Text style={[styles.subActionText, { color: colors.secondaryText }]}>{t("已开启，去试一试")}</Text>
             </Pressable>
+            <Text style={[styles.usageNote, { color: colors.mutedText }]}>
+              {t("TieZ 每天最多发送一次匿名使用统计，不含剪贴板内容。你可以在设置中关闭。")}
+            </Text>
           </>
         ) : (
           <Pressable
@@ -483,6 +486,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  usageNote: {
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
   },
   readyText: {
     fontSize: 14,

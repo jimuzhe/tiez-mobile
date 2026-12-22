@@ -109,6 +109,11 @@ Android 和 iOS 测试版通过 `https://api.tiezapp.com/api/v1/latest-version` 
 安装包仍可托管在 GitHub Release；发布完成后，在 TieZ 管理后台创建对应的
 Android 制品并发布。移动制品不填写 Tauri `.sig`。
 
+### 匿名使用统计
+
+除开发构建外，应用每天最多向 `/api/v1/mobile-usage` 发送一次随机编号、平台和版本号，用于统计日活、
+版本占比和累计设备数。不含剪贴板内容，键盘不发送，可在设置中关闭。
+
 ## 开源协议
 
 本项目遵循 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源协议。

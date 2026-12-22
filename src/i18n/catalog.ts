@@ -404,4 +404,9 @@ export const catalog = {
   "留空则显示为「手机」": { en: "Leave empty to show “Phone”", ja: "空欄なら「スマホ」と表示", "zh-Hant": "留空則顯示為「手機」" },
   "使用本机型号：{0}": { en: "Use this model: {0}", ja: "この機種名を使う：{0}", "zh-Hant": "使用本機型號：{0}" },
   "保存名称": { en: "Save name", ja: "名前を保存", "zh-Hant": "儲存名稱" },
+  "匿名使用统计": { en: "Anonymous usage statistics", ja: "匿名の利用統計", "zh-Hant": "匿名使用統計" },
+  "匿名使用统计每天最多发送一次随机编号、系统平台和版本号，不含剪贴板内容。关闭后不再发送。": { en: "At most once a day, anonymous usage statistics send a random ID, your platform and the app version, never clipboard content. Turn them off to stop sending.", ja: "匿名の利用統計は、ランダムな ID、プラットフォーム、バージョンを 1 日 1 回まで送信します。クリップボードの内容は含みません。オフにすると送信しません。", "zh-Hant": "匿名使用統計每天最多傳送一次隨機編號、系統平臺和版本號，不含剪貼簿內容。關閉後不再傳送。" },
+  "TieZ 每天最多发送一次匿名使用统计，不含剪贴板内容。你可以在设置中关闭。": { en: "TieZ sends anonymous usage statistics at most once a day, never clipboard content. You can turn this off in Settings.", ja: "TieZ は匿名の利用統計を 1 日 1 回まで送信します。クリップボードの内容は含みません。設定でオフにできます。", "zh-Hant": "TieZ 每天最多傳送一次匿名使用統計，不含剪貼簿內容。你可以在設定中關閉。" },
+  "设置未保存": { en: "Setting not saved", ja: "設定を保存できませんでした", "zh-Hant": "設定未儲存" },
+  "请稍后重试。": { en: "Try again later.", ja: "後でもう一度お試しください。", "zh-Hant": "請稍後重試。" },
 } as const;
