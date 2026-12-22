@@ -95,7 +95,13 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.panel, paddingBottom: bottomPad }]}>
+    // collapsable={false}: if this View is flattened, the ScrollView becomes a
+    // direct child of the formSheet, and react-native-screens then moves it to
+    // the sheet's top-left corner, over the meta line and past the padding.
+    <View
+      collapsable={false}
+      style={[styles.container, { backgroundColor: colors.panel, paddingBottom: bottomPad }]}
+    >
       <Text style={[styles.meta, { color: colors.mutedText }]}>
         {kindLabel} · {sourceLabel(record.source_app)} · {formatRelativeTime(record.timestamp)}
         {record.is_pinned ? t(" · 已固定") : ''}
@@ -105,7 +111,7 @@ export default function RecordDetailSheet({ navigation, route }: Props) {
       </Text>
 
       <ScrollView
-        style={{ maxHeight: maxContentHeight }}
+        style={[styles.content, { maxHeight: maxContentHeight }]}
         contentContainerStyle={styles.contentInner}
         bounces={false}
         showsVerticalScrollIndicator
@@ -186,7 +192,9 @@ const styles = StyleSheet.create({
   emptyFallback: { alignItems: 'center', justifyContent: 'center', padding: 24 },
   container: { paddingHorizontal: 20, paddingTop: 22 },
   meta: { fontSize: FontSize.min, marginBottom: 10 },
-  contentInner: { paddingBottom: 4 },
+  // Full sheet width, so the scroll indicator sits beside the text, not on it.
+  content: { marginHorizontal: -20 },
+  contentInner: { paddingHorizontal: 20, paddingBottom: 4 },
   body: { fontSize: FontSize.body, lineHeight: 23 },
   code: { fontFamily: monospace, fontSize: FontSize.code, lineHeight: 20 },
   image: { width: '100%', height: 240, borderRadius: Radius.list },
