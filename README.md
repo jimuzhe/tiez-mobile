@@ -69,7 +69,7 @@ iOS 和 Android 默认跟随系统语言，可在「设置 → 通用 → 语言
 
 ### 生产构建
 
-本项目集成了 EAS Build 自动化流水线。iOS 上架流程、真机回归和合规材料见 [App Store 发布核对单](docs/app-store/release.md)。
+本项目集成了 EAS Build 自动化流水线。
 
 iOS 键盘由 Expo 预构建生成，需要原生构建。签名时将 App Group `group.com.jimuzhe.tiez.keyboard` 分配给主应用 `com.jimuzhe.tiez` 和扩展 `com.jimuzhe.tiez.keyboard`。
 
