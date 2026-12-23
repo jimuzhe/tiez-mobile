@@ -1,5 +1,5 @@
 import { useLanguage } from '../i18n/language';
-import { t } from '../i18n/core.ts';
+import { getLanguage, t } from '../i18n/core.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
@@ -163,6 +163,19 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
     }, 180);
   };
 
+  const openPrivacyPolicy = () => {
+    triggerHaptic('light');
+    if (IS_IOS) {
+      navigation.navigate('PrivacyPolicy');
+      return;
+    }
+    // The in-app policy is written for iOS; the website one covers Android.
+    const chinese = getLanguage().startsWith('zh');
+    void Linking.openURL('https://tiezapp.com/' + (chinese ? 'zh/privacy' : 'privacy')).catch(() => {});
+  };
+  // Without an argument the slot stays in place, so the link follows each language's word order.
+  const [consentBefore, consentAfter] = t("继续即同意{0}和匿名统计").split('{0}');
+
   const tryReady = testValue.trim().length > 0 || (IS_ANDROID && androidSelected);
 
   return (
@@ -229,7 +242,7 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
               <Text style={[styles.title, { color: colors.text }]}>{t("开启 TieZ 键盘")}</Text>
               <Text style={[styles.subtitle, { color: colors.secondaryText }]}>
                 {IS_IOS
-                  ? t("点「键盘」打开「剪贴板」，与键盘共享最近记录。「允许完全访问」可选，仅在线拉取、复制图片或富文本等功能需要。")
+                  ? t("在设置里点「键盘」，打开「剪贴板」，打字时就能直接粘贴最近的记录。") + '\n' + t("「允许完全访问」可以先不开。")
                   : t("在系统输入法中勾选「TieZ 剪贴板」")}
               </Text>
             </View>
@@ -354,9 +367,6 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
             >
               <Text style={[styles.subActionText, { color: colors.secondaryText }]}>{t("已开启，去试一试")}</Text>
             </Pressable>
-            <Text style={[styles.usageNote, { color: colors.mutedText }]}>
-              {t("TieZ 每天最多发送一次匿名使用统计，不含剪贴板内容。你可以在设置中关闭。")}
-            </Text>
           </>
         ) : (
           <Pressable
@@ -373,6 +383,17 @@ export default function KeyboardOnboardingScreen({ navigation }: Props) {
             </Text>
           </Pressable>
         )}
+        <Text style={[styles.consent, { color: colors.mutedText }]}>
+          {t("TieZ 不收集你的剪贴板内容，代码开源可查") + '\n' + consentBefore}
+          <Text
+            onPress={openPrivacyPolicy}
+            accessibilityRole="link"
+            style={styles.consentLink}
+          >
+            {t("《隐私政策》")}
+          </Text>
+          {consentAfter}
+        </Text>
       </View>
     </KeyboardAvoidingView>
   );
@@ -487,10 +508,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  usageNote: {
+  consent: {
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
     textAlign: 'center',
+  },
+  consentLink: {
+    textDecorationLine: 'underline',
   },
   readyText: {
     fontSize: 14,

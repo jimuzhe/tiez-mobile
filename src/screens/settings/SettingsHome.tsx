@@ -1,6 +1,6 @@
 import { selectLanguage, useLanguage, usePreference } from '../../i18n/language';
 import { t } from '../../i18n/core.ts';
-import { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect } from 'react';
 import { Platform, PanResponder, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -13,7 +13,6 @@ import { FontSize, Space } from '../../theme/tokens';
 import { keyboardClipboardAvailable } from '../../lib/keyboardClipboard';
 import type { PushStrategy } from '../../lib/sync';
 import { RELEASE_CHANNEL } from '../../lib/updateChecker';
-import { isUsageStatsEnabled, setUsageStatsEnabled } from '../../lib/usageStats';
 import packageJson from '../../../package.json';
 import { useRefreshCacheSizeOnFocus, useSettings } from './SettingsModel';
 import { Group, Row, SettingsPage } from './ui';
@@ -26,45 +25,6 @@ const THEME_OPTIONS = [
   { id: 'Light', get title() { return t("浅色"); } },
   { id: 'Dark', get title() { return t("深色"); } },
 ] as const;
-
-function UsageStatsRow() {
-  const { triggerHaptic } = useHaptics();
-  const [enabled, setEnabled] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    isUsageStatsEnabled()
-      .then(value => { if (!cancelled) setEnabled(value); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, []);
-
-  const toggle = async (next: boolean) => {
-    triggerHaptic();
-    setEnabled(next);
-    try {
-      await setUsageStatsEnabled(next);
-    } catch {
-      setEnabled(!next);
-      showAlert(t("设置未保存"), t("请稍后重试。"));
-    }
-  };
-
-  return (
-    <Row
-      icon="bar-chart-2"
-      label={t("匿名使用统计")}
-      right={
-        <AppSwitch
-          accessibilityLabel={t("匿名使用统计")}
-          value={enabled === true}
-          disabled={enabled === null}
-          onValueChange={value => void toggle(value)}
-        />
-      }
-    />
-  );
-}
 
 function HapticSlider() {
   const { colors } = useTheme();
@@ -301,7 +261,7 @@ export default function SettingsHome({ navigation }: Props) {
         </Group>
       ) : null}
 
-      <Group title={t("通用")} footer={t("匿名使用统计每天最多发送一次随机编号、系统平台和版本号，不含剪贴板内容。关闭后不再发送。")}>
+      <Group title={t("通用")}>
         <AppMenu
           title={t("语言")}
           alignRight
@@ -330,7 +290,6 @@ export default function SettingsHome({ navigation }: Props) {
         </AppMenu>
         <HapticSlider />
         <Row icon="trash-2" label={t("清理本地缓存")} value={s.cacheSizeLabel} onPress={s.clearCache} />
-        <UsageStatsRow />
         {Platform.OS === 'ios' && (
           <Row icon="shield" label={t("隐私政策")} chevron onPress={() => navigation.navigate('Privacy')} />
         )}

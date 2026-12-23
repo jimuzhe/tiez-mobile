@@ -25,7 +25,7 @@
     },
     {
       "heading": "Anonymous usage statistics",
-      "body": "To learn how many people use TieZ and which versions they run, the app sends a random ID, your platform and the app version at most once a day. The ID is generated on your device only for these statistics and is not linked to an account, paired devices or sync data. The server uses your IP address to determine your country or region and province; the statistics do not store the IP address. They contain no clipboard content, keyboard input or file information, and the TieZ keyboard never sends them. If api.tiezapp.com is unavailable, they go to our backup address tiez.name666.top. You can turn off Anonymous usage statistics in Settings, which stops sending and deletes the ID from your device. Statistics already sent are kept long term to count the total number of devices."
+      "body": "To learn how many people use TieZ and which versions they run, the app sends a random ID, your platform and the app version at most once a day. The ID is generated on your device only for these statistics and is not linked to an account, paired devices or sync data. The server uses your IP address to determine your country or region and province; the statistics do not store the IP address. They contain no clipboard content, keyboard input or file information, and the TieZ keyboard never sends them. If api.tiezapp.com is unavailable, they go to our backup address tiez.name666.top. Uninstalling the app stops them. Statistics already sent are kept long term to count the total number of devices."
     },
     {
       "heading": "Retention and deletion",

@@ -3,12 +3,11 @@ import { createUsageStats, type UsageReport } from '../src/lib/usageStatsCore.ts
 
 function setup() {
   const store = new Map<string, string>();
-  const state = { now: new Date(2026, 11, 23, 9), informed: true, fail: false, sent: [] as UsageReport[], ids: 0, onSend: async () => {} };
+  const state = { now: new Date(2026, 11, 23, 9), informed: true, fail: false, sent: [] as UsageReport[], ids: 0 };
   const stats = createUsageStats({
     storage: {
       getItem: async key => store.get(key) ?? null,
       setItem: async (key, value) => { store.set(key, value); },
-      removeItem: async key => { store.delete(key); },
     },
     informed: async () => state.informed,
     newId: () => `id-${++state.ids}`,
@@ -17,7 +16,6 @@ function setup() {
     now: () => state.now,
     send: async report => {
       state.sent.push(report);
-      await state.onSend();
       if (state.fail) throw new Error('offline');
     },
   });
@@ -58,22 +56,4 @@ app.later(1);
 await app.reportDaily();
 assert.equal(app.state.sent.length, 2);
 
-// Off: nothing is sent and the id is gone. On again: a new id.
-app = setup();
-await app.reportDaily();
-await app.setEnabled(false);
-app.later(24);
-await app.reportDaily();
-assert.equal(await app.isEnabled(), false);
-assert.equal(app.state.sent.length, 1);
-assert.deepEqual([...app.store.values()], ['1']);
-await app.setEnabled(true);
-await app.reportDaily();
-assert.deepEqual(app.state.sent.map(r => r.id), ['id-1', 'id-2']);
-
-// Turned off while a report is on its way: no id stays behind.
-app = setup();
-app.state.onSend = () => app.setEnabled(false);
-await app.reportDaily();
-assert.deepEqual([...app.store.values()], ['1']);
 console.log('usage stats ok');

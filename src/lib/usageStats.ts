@@ -22,9 +22,6 @@ const usageStats = createUsageStats({
   }),
 });
 
-export const isUsageStatsEnabled = usageStats.isEnabled;
-export const setUsageStatsEnabled = usageStats.setEnabled;
-
 export async function reportDailyUsage(): Promise<void> {
   if (__DEV__ || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return;
   await usageStats.reportDaily();

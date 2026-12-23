@@ -21,6 +21,7 @@ import UploadSheet from '../screens/UploadSheet';
 import RecordDetailSheet from '../screens/RecordDetailSheet';
 import type { HomeRecord } from '../lib/records';
 import ScannerScreen from '../screens/ScannerScreen';
+import PrivacySettings from '../screens/settings/PrivacySettings';
 import SettingsStack, { type SettingsStackParamList } from '../screens/settings/SettingsStack';
 import { useTheme } from '../theme/ThemeContext';
 import { useHaptics } from '../context/HapticContext';
@@ -45,6 +46,8 @@ export type TabParamList = {
 
 export type RootStackParamList = {
   KeyboardOnboarding: undefined;
+  /** Opened from the first-launch guide; Settings has its own copy. */
+  PrivacyPolicy: undefined;
   Tabs: NavigatorScreenParams<TabParamList> | undefined;
   /** `text` prefills the box (from the "刚复制" bar); empty from ＋. */
   Upload: { text?: string } | undefined;
@@ -217,7 +220,7 @@ export default function AppNavigator() {
       void markKeyboardOnboardingSeen();
       if (navigationRef.isReady()) {
         const current = navigationRef.getCurrentRoute()?.name;
-        if (current === 'KeyboardOnboarding') {
+        if (current === 'KeyboardOnboarding' || current === 'PrivacyPolicy') {
           navigationRef.reset({
             index: 0,
             routes: [{ name: 'Tabs', params: { screen: 'Home', params: { screen: 'Records' } } }],
@@ -278,6 +281,19 @@ export default function AppNavigator() {
           name="KeyboardOnboarding"
           component={KeyboardOnboardingScreen}
           options={{ animation: 'fade' }}
+        />
+        <RootStack.Screen
+          name="PrivacyPolicy"
+          component={PrivacySettings}
+          options={{
+            title: t("隐私政策"),
+            headerShown: true,
+            headerShadowVisible: false,
+            headerTintColor: colors.text,
+            headerBackButtonDisplayMode: 'minimal',
+            // Same as the settings pages: iOS 26+ keeps its translucent bar.
+            headerStyle: HAS_LIQUID_GLASS ? undefined : { backgroundColor: colors.background },
+          }}
         />
         <RootStack.Screen name="Tabs" component={Tabs} />
         <RootStack.Screen
