@@ -1,31 +1,92 @@
-# TieZ Mobile
+<div align="center">
 
-TieZ Mobile 是 [TieZ Clipboard Manager](https://github.com/jimuzhe/tiez-clipboard) 的移动端配套应用。本项目旨在增强桌面端的同步体验，通过多种通信协议实现手机与 PC 之间的高效内容流转与文件互传。
+# TieZ 移动端
 
-## 核心功能
+**电脑复制，手机粘贴。**<br>
+开源的剪贴板同步与互传工具，配合 [TieZ 桌面端](https://github.com/jimuzhe/tiez-clipboard)使用。
 
-### 界面语言
+**简体中文** · [English](./README.en.md)
 
-iOS 和 Android 默认跟随系统语言，可在「设置 → 通用 → 语言」选择简体中文、繁體中文、English 或日本語。重新打开 TieZ 键盘即可读取新的语言偏好。系统权限提示和快捷方式使用系统为应用选择的语言。语言设置不改变剪贴板原文或同步格式。
+[![Release](https://img.shields.io/github/v/release/jimuzhe/tiez-mobile?style=flat-square&label=版本&color=2f7cf6)](https://github.com/jimuzhe/tiez-mobile/releases/latest) [![Downloads](https://img.shields.io/github/downloads/jimuzhe/tiez-mobile/total?style=flat-square&label=下载量&color=2f7cf6)](https://github.com/jimuzhe/tiez-mobile/releases) [![Platform](https://img.shields.io/badge/平台-Android%20%7C%20iOS-2f7cf6?style=flat-square)](https://tiezapp.com/zh/mobile) [![License](https://img.shields.io/badge/许可证-GPL--3.0-2f7cf6?style=flat-square)](LICENSE)
 
-### 多协议云同步
+### [下载](https://tiezapp.com/zh/mobile#mobile-downloads) &nbsp;·&nbsp; [使用文档](https://tiezapp.com/docs/mobile/) &nbsp;·&nbsp; [桌面端](https://github.com/jimuzhe/tiez-clipboard)
 
-支持 WebDAV 与 MQTT 协议。通过 WebDAV 实现剪贴板历史记录的持久化存取，利用 MQTT 实现跨设备内容的近实时推送与同步。
+<br>
 
-### 扫码即连的局域网快传
+<img src="docs/images/readme-hero-zh.webp" alt="剪贴板记录、TieZ 键盘、扫码互传、开源无需注册" width="100%" />
 
-无需复杂的配对流程，通过扫描二维码即可在移动端与 PC 端之间建立局域网连接。支持文本、图片及视频文件的原画质极速传输，并提供内置的媒体预览与播放功能。
+</div>
 
-### 深度系统集成 (Android)
+<br>
 
-- 快捷设置磁贴：支持在 Android 下拉中心添加自定义磁贴，实现一键捕捉并推送当前剪贴板至 PC。
-- 应用快捷菜单 (App Shortcuts)：长按应用图标可直接唤起扫码快传、获取远程记录或执行快速同步任务。
+## 特点
 
-### 自动接力逻辑
+<table>
+<tr>
+<td width="50%" valign="top">
 
-支持在获取 PC 端远程记录后，自动将最新条目写入移动端系统剪贴板。
+**TieZ 键盘**
 
-### 剪贴板键盘（iOS）
+在任意输入框里切到 TieZ 键盘，点一下就贴出电脑上复制的内容，不用来回切应用。键盘不记录你的按键。
+
+</td>
+<td width="50%" valign="top">
+
+**扫码互传**
+
+同一 Wi-Fi 下扫一下电脑上的二维码，文字、照片、视频和文件双向直传。
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**同步方式自己选**
+
+用你自己的 WebDAV 同步历史，用 MQTT 实时推送。不用注册账号，扫码就能导入电脑上的配置。
+
+</td>
+<td width="50%" valign="top">
+
+**验证码直达电脑**
+
+Android 收到短信验证码后自动发到电脑（默认关闭，不发送短信全文）；iOS 可以用「快捷指令」实现。
+
+</td>
+</tr>
+</table>
+
+还有：Android 下拉快捷磁贴、长按图标快捷操作，以及简体中文、繁體中文、English、日本語四种界面语言。
+
+<br>
+
+<img src="docs/images/readme-transfer-zh.webp" alt="电脑和手机互传文字与文件" width="100%" />
+
+<br>
+
+## 安装
+
+| 设备 | 下载 |
+| :--- | :--- |
+| **大多数 Android 手机** | `app-arm64-v8a-release.apk` |
+| **较早的 32 位手机** | `app-armeabi-v7a-release.apk` |
+| **模拟器** | `app-x86_64-release.apk` |
+| **iPhone / iPad** | `TieZ-mobile.ipa`，需自行签名；App Store 即将上架 |
+
+在 [官网](https://tiezapp.com/zh/mobile#mobile-downloads) 或 [Releases](https://github.com/jimuzhe/tiez-mobile/releases/latest) 下载。电脑端是 1.0 时，手机端需要 1.1.0 或更新版本才能扫码互传。
+
+<br>
+
+## 连接电脑
+
+1. 在电脑上安装 [TieZ](https://tiezapp.com/zh/#downloads)。
+2. **同步剪贴板**：在电脑的「设置 → 云端同步」填好 WebDAV，点「扫码导入」，用手机扫码。
+3. **互传文件**：在电脑上打开「局域网互传」，用手机的「互传」页扫码。
+4. **使用键盘**：按 App 里的引导添加「TieZ 剪贴板」键盘。
+
+<details>
+<summary><b>键盘的详细说明（iOS）</b></summary>
+<br>
 
 首次使用时，在 TieZ「设置」保存 WebDAV 配置并开启「键盘剪贴板历史」。在系统「设置 → 通用 → 键盘 → 键盘 → 添加新键盘」添加「TieZ 剪贴板」。在其他 App 的输入框用地球键切换到 TieZ，再点选一条记录。
 
@@ -35,13 +96,21 @@ iOS 和 Android 默认跟随系统语言，可在「设置 → 通用 → 语言
 
 需要从 WebDAV 取回的图片和富文本会在点按时下载，此时需要开启「键盘自动拉取」并联网。键盘支持最多 8 MiB 的单张图片和 2 MiB 的单条 HTML。关闭键盘历史或清理本地缓存会清空键盘中的记录。
 
-### 快捷指令「上传到电脑」（iOS）
+</details>
+
+<details>
+<summary><b>快捷指令「上传到电脑」（iOS）</b></summary>
+<br>
 
 在 TieZ「设置 → 云端同步 → MQTT」保存完整配置后，「快捷指令」App 中会出现 TieZ 的「上传到电脑」动作，把一段文字上传到电脑剪贴板。iOS 端支持 mqtt、mqtts、ws、wss 四种协议，使用 TieZ 里保存的配置和端到端加密设置，运行时不打开 TieZ。每次运行的结果会在下次打开 TieZ 时出现在「记录」里，上传失败的记录点按即可重新上传。
 
 验证码同步示例：在「快捷指令 → 自动化」新建「信息」自动化，依次添加「从输入中获取文本」「匹配文本」（如 `\d{4,6}`）和「上传到电脑」。电脑端需要开启「验证码同步」并使用相同的 MQTT 服务器和主题。
 
-### 短信验证码转发（Android）
+</details>
+
+<details>
+<summary><b>短信验证码转发（Android）</b></summary>
+<br>
 
 在「设置 → 云端同步 → MQTT」保存配置后，打开「自动转发短信验证码」并允许接收短信。收到带验证码的短信时，TieZ 在后台只把验证码发到电脑，不发送短信全文，并使用 TieZ 里的端到端加密设置。没有网络时会在 10 分钟内自动重试。转发结果会出现在「记录」里。电脑端同样需要开启「验证码同步」。
 
@@ -49,25 +118,39 @@ iOS 和 Android 默认跟随系统语言，可在「设置 → 通用 → 语言
 
 注意：手机重启后要先解锁一次才会转发。在应用管理里「强行停止」TieZ 后，要重新打开 TieZ 才会恢复转发。部分国产系统还需要在系统设置里允许 TieZ 自启动、后台运行。接收短信和多段短信拼接的实现参考了 [SmsForwarder](https://github.com/pppscn/SmsForwarder)（BSD-2-Clause，见 `modules/tiez-sms/NOTICE.md`）。
 
-## 开发与构建
+</details>
 
-本项目基于 Expo (React Native) 框架开发。
+<details>
+<summary><b>界面语言</b></summary>
+<br>
 
-### 环境准备
+iOS 和 Android 默认跟随系统语言，可在「设置 → 通用 → 语言」选择简体中文、繁體中文、English 或日本語。重新打开 TieZ 键盘即可读取新的语言偏好。系统权限提示和快捷方式使用系统为应用选择的语言。语言设置不改变剪贴板原文或同步格式。
 
-1. 安装依赖
+</details>
 
-   ```bash
-   npm install
-   ```
+<br>
 
-2. 启动开发服务器
+## 隐私
 
-   ```bash
-   npx expo start
-   ```
+剪贴板内容只会发到你自己配置的 WebDAV、MQTT 服务，或局域网里与你配对的电脑。
 
-### 生产构建
+除开发构建外，应用每天最多向 `/api/v1/mobile-usage` 发送一次随机编号、平台和版本号，用于统计日活、
+版本占比和累计设备数。不含剪贴板内容，键盘不发送。
+
+<br>
+
+## 参与开发
+
+使用 Expo（React Native）开发。
+
+```bash
+npm install
+npx expo start
+```
+
+<details>
+<summary><b>构建安装包</b></summary>
+<br>
 
 本项目集成了 EAS Build 自动化流水线。
 
@@ -96,7 +179,11 @@ iOS 键盘由 Expo 预构建生成，需要原生构建。签名时将 App Group
 `package.json` 与 `app.json`，EAS 上传完成后自动恢复工作区；`versionCode`
 和 `buildNumber` 由 EAS Remote Version 自动递增。
 
-### 更新通道
+</details>
+
+<details>
+<summary><b>更新通道</b></summary>
+<br>
 
 Android 和 iOS 测试版通过 `https://api.tiezapp.com/api/v1/latest-version` 检查更新，
 该地址超时或出错时改用 `https://tiez.name666.top/api/v1/latest-version`：
@@ -109,15 +196,10 @@ Android 和 iOS 测试版通过 `https://api.tiezapp.com/api/v1/latest-version` 
 安装包仍可托管在 GitHub Release；发布完成后，在 TieZ 管理后台创建对应的
 Android 制品并发布。移动制品不填写 Tauri `.sig`。
 
-### 匿名使用统计
+</details>
 
-除开发构建外，应用每天最多向 `/api/v1/mobile-usage` 发送一次随机编号、平台和版本号，用于统计日活、
-版本占比和累计设备数。不含剪贴板内容，键盘不发送。
+<br>
 
-## 开源协议
+## 许可证
 
-本项目遵循 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源协议。
-
----
-
-Designed by TieZ.
+[GPL-3.0](LICENSE) © TieZ
