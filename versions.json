@@ -1,10 +1,10 @@
 {
   "stable": {
-    "android": "1.0.1",
+    "android": "1.1.0",
     "ios": "1.1.0"
   },
   "beta": {
-    "android": "1.0.2",
+    "android": "1.1.0",
     "ios": "1.1.0"
   }
 }
