@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.jimuzhe.tiez",
-      "buildNumber": "23",
+      "buildNumber": "25",
       "entitlements": {
         "com.apple.security.application-groups": [
           "group.com.jimuzhe.tiez.keyboard"
@@ -83,6 +83,7 @@
     },
     "android": {
       "package": "com.jimuzhe.tiez",
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-android.png",
         "backgroundColor": "#ffffff"

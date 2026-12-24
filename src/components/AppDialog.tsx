@@ -7,9 +7,11 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type AlertButton,
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
@@ -55,6 +57,7 @@ export function showAlert(title: string, message?: string, buttons?: DialogButto
 export function AppDialogHost() {
   const { colors, isDark } = useTheme();
   const reduceMotion = useReduceMotion();
+  const { height: windowHeight } = useWindowDimensions();
   const [queue, setQueue] = useState<DialogRequest[]>([]);
   const anim = useRef(new Animated.Value(0)).current;
 
@@ -146,7 +149,10 @@ export function AppDialogHost() {
         >
           <Text style={[styles.title, { color: colors.text }]}>{current.title}</Text>
           {current.message ? (
-            <Text style={[styles.message, { color: colors.secondaryText }]}>{current.message}</Text>
+            // Long text, such as release notes, scrolls so the buttons stay on screen.
+            <ScrollView style={[styles.messageScroll, { maxHeight: windowHeight * 0.45 }]}>
+              <Text style={[styles.message, { color: colors.secondaryText }]}>{current.message}</Text>
+            </ScrollView>
           ) : null}
 
           <View style={[styles.actions, isHorizontal ? styles.actionsRow : styles.actionsCol]}>
@@ -222,6 +228,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 21,
     textAlign: 'center',
+  },
+  messageScroll: {
+    flexGrow: 0,
     marginTop: 8,
   },
   actions: {
