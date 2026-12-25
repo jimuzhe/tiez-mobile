@@ -227,8 +227,10 @@ export async function fetchWebDavJson<T>(
 ): Promise<T | null> {
   const url = joinWebDavUrl(settings.webdavUrl, relativePath);
   logWebDavDebug('GET request', { url, relativePath });
+  // These files change on the server. Without no-cache the phone's own HTTP
+  // cache may answer with an old copy when the service sends no caching rules.
   const response = await fetchWithTimeout(url, {
-    headers: buildWebDavAuthHeaders(settings),
+    headers: buildWebDavAuthHeaders(settings, { 'Cache-Control': 'no-cache' }),
   });
 
   if (response.status === 404 || response.status === 409) {

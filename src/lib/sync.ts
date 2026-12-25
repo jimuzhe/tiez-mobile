@@ -52,6 +52,13 @@ import {
   type WebDavOpRef,
   type WebDavPaths,
 } from './webdavClient';
+import {
+  publishWebDavSyncHead,
+  updateWebDavHeadDevice,
+  webDavSyncHeadCovers,
+  type WebDavDeviceHead,
+  type WebDavSyncHead,
+} from './webdavHead';
 import { publishBatchToMqtt, publishToMqtt, testMqttConnection as testMqttOverWebSocket } from './mqtt_client';
 import { checkNative, nativeMqttAvailable, publishNative, syncShortcutRelay, takeShortcutUploads } from './shortcutRelay';
 import { buildRecordEdit, type RecordEdit } from './recordEdit';
@@ -152,18 +159,6 @@ type WebDavOpsBatch = {
   entries: CloudSyncItem[];
 };
 
-type WebDavDeviceHead = {
-  latest_op_seq: number;
-  snapshot_updated_at: number;
-  snapshot_op_seq: number;
-  settings_updated_at: number;
-};
-
-type WebDavSyncHead = {
-  updated_at: number;
-  devices: Record<string, WebDavDeviceHead>;
-};
-
 type SnapshotCursorEntry = {
   snapshotUpdatedAt: number;
   snapshotOpSeq: number;
@@ -190,6 +185,7 @@ export const STORAGE_KEYS = {
   pushHistory: 'mobile.push_clipboard_history',
   webdavDeviceId: 'mobile.cloud_sync_webdav_device_id',
   webdavLocalSeq: 'mobile.cloud_sync_webdav_local_seq',
+  webdavPendingHead: 'mobile.cloud_sync_webdav_pending_head',
   webdavOpCursorMap: 'mobile.cloud_sync_webdav_op_cursor_map',
   webdavSnapshotCursorMap: 'mobile.cloud_sync_webdav_snapshot_cursor_map',
   webdavCacheSchemaVersion: 'mobile.cloud_sync_webdav_cache_schema_version',
@@ -957,76 +953,37 @@ async function fetchWebDavSyncHead(settings: MobileSyncSettings, headPath: strin
   };
 }
 
-function updateWebDavHeadDevice(
-  head: WebDavSyncHead,
-  deviceId: string,
-  updater: (device: WebDavDeviceHead) => void,
-) {
-  const current = head.devices[deviceId] ?? {
-    latest_op_seq: 0,
-    snapshot_updated_at: 0,
-    snapshot_op_seq: 0,
-    settings_updated_at: 0,
-  };
-  updater(current);
-  head.devices[deviceId] = current;
+/** Returns false when the head was written but the server does not show it yet. */
+function uploadWebDavSyncHead(settings: MobileSyncSettings, headPath: string, head: WebDavSyncHead) {
+  return publishWebDavSyncHead({
+    read: () => fetchWebDavSyncHead(settings, headPath),
+    write: (next) => putWebDavJson(settings, headPath, next),
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: nowMs,
+  }, head);
 }
 
-function mergeWebDavSyncHeads(base: WebDavSyncHead, incoming: WebDavSyncHead) {
-  for (const [deviceId, incomingDevice] of Object.entries(incoming.devices)) {
-    updateWebDavHeadDevice(base, deviceId, (device) => {
-      device.latest_op_seq = Math.max(device.latest_op_seq, incomingDevice.latest_op_seq);
-      device.snapshot_updated_at = Math.max(device.snapshot_updated_at, incomingDevice.snapshot_updated_at);
-      device.snapshot_op_seq = Math.max(device.snapshot_op_seq, incomingDevice.snapshot_op_seq);
-      device.settings_updated_at = Math.max(device.settings_updated_at, incomingDevice.settings_updated_at);
-    });
-  }
-  base.updated_at = Math.max(base.updated_at, incoming.updated_at);
+function pendingHeadKey(settings: MobileSyncSettings) {
+  return getScopedStorageKey(STORAGE_KEYS.webdavPendingHead, getWebDavSyncSpaceKey(settings));
 }
 
-function webDavSyncHeadCovers(actual: WebDavSyncHead, expected: WebDavSyncHead) {
-  return Object.entries(expected.devices).every(([deviceId, expectedDevice]) => {
-    const actualDevice = actual.devices[deviceId];
-    return (
-      actualDevice != null &&
-      actualDevice.latest_op_seq >= expectedDevice.latest_op_seq &&
-      actualDevice.snapshot_updated_at >= expectedDevice.snapshot_updated_at &&
-      actualDevice.snapshot_op_seq >= expectedDevice.snapshot_op_seq &&
-      actualDevice.settings_updated_at >= expectedDevice.settings_updated_at
-    );
-  });
-}
-
-async function uploadWebDavSyncHead(
-  settings: MobileSyncSettings,
-  headPath: string,
-  head: WebDavSyncHead,
-) {
-  const candidate: WebDavSyncHead = {
-    updated_at: head.updated_at,
-    devices: Object.fromEntries(
-      Object.entries(head.devices).map(([deviceId, device]) => [deviceId, { ...device }]),
-    ),
-  };
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const latest = await fetchWebDavSyncHead(settings, headPath).catch(() => null);
-    if (latest) mergeWebDavSyncHeads(candidate, latest);
-
-    candidate.updated_at = Math.max(candidate.updated_at, nowMs());
-    await putWebDavJson(settings, headPath, candidate);
-
-    const verified = await fetchWebDavSyncHead(settings, headPath);
-    if (verified && webDavSyncHeadCovers(verified, candidate)) {
-      head.updated_at = verified.updated_at;
-      head.devices = verified.devices;
-      return;
+/**
+ * Publishes this phone's own head entry again when the last push uploaded its
+ * records but never saw the entry on the server. Until then other devices may
+ * not notice those records.
+ */
+async function republishPendingHead(settings: MobileSyncSettings, headPath: string, current: WebDavSyncHead) {
+  const key = pendingHeadKey(settings);
+  if (!await AsyncStorage.getItem(key)) return;
+  await enqueueWebDavPush(async () => {
+    // Read again: a push that ran in the meantime may have settled or replaced it.
+    const pending = await loadJsonStorage<WebDavDeviceHead | null>(key, null);
+    if (!pending) return;
+    const head: WebDavSyncHead = { updated_at: nowMs(), devices: { [await getMobileWebDavDeviceId()]: pending } };
+    if (webDavSyncHeadCovers(current, head) || await uploadWebDavSyncHead(settings, headPath, head)) {
+      await AsyncStorage.removeItem(key);
     }
-
-    if (verified) mergeWebDavSyncHeads(candidate, verified);
-  }
-
-  throw new Error(t("另一台设备正在同步，稍后再试一次"));
+  });
 }
 
 async function uploadWebDavOpsBatch(
@@ -1198,7 +1155,11 @@ async function pushOwnCloudItems(incomingLocalItems: CloudSyncItem[], settings: 
       device.snapshot_op_seq = Math.max(device.snapshot_op_seq, nextSeq);
     });
     syncHead.updated_at = nowMs();
-    await uploadWebDavSyncHead(settings, paths.headPath, syncHead);
+    // The records are on the server now. Remember the entry until the server
+    // shows it, so that the next sync finishes the job instead of failing here.
+    await saveJsonStorage(pendingHeadKey(settings), syncHead.devices[deviceId]).catch(() => {});
+    if (!await uploadWebDavSyncHead(settings, paths.headPath, syncHead)) return;
+    await AsyncStorage.removeItem(pendingHeadKey(settings)).catch(() => {});
     await deleteOlderOwnOps(settings, paths.opsPath, deviceId, nextSeq).catch(() => {});
   });
 }
@@ -1888,6 +1849,7 @@ export async function fetchWebDavEntries(settings: MobileSyncSettings): Promise<
   const cachedItems = needsSchemaRebuild ? [] : await loadMergedCachedCloudItems(settings);
 
   let syncHead = await resolveWebDavSyncHead(settings, paths, spaceKey);
+  void republishPendingHead(settings, paths.headPath, syncHead).catch(() => {});
   const { headStale, items: hydratedOps } = await pullRemoteWebDavOpsFromHead(
     settings,
     paths,

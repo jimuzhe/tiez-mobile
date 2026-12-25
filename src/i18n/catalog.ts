@@ -117,7 +117,6 @@ export const catalog = {
   "带格式内容": { en: "Formatted content", ja: "書式付きコンテンツ", "zh-Hant": "帶格式內容" },
   "这条带格式内容不含纯文本，请在电脑端查看或通过键盘粘贴。": { en: "This formatted item has no plain text. View it on your computer or paste it from the keyboard.", ja: "この書式付き項目にはプレーンテキストが含まれていません。パソコンで確認するか、キーボードから貼り付けてください。", "zh-Hant": "這條帶格式內容不含純文字，請在電腦端查看或透過鍵盤貼上。" },
   "本机": { en: "This device", ja: "この端末", "zh-Hant": "本機" },
-  "另一台设备正在同步，稍后再试一次": { en: "Another device was syncing at the same time. Try again in a moment.", ja: "別の端末が同時に同期していました。少し待ってからもう一度お試しください。", "zh-Hant": "另一台裝置正在同步，稍後再試一次" },
   "请先保存 WebDAV 同步地址。": { en: "Save a WebDAV server URL first.", ja: "先に WebDAV の同期先 URL を保存してください。", "zh-Hant": "請先儲存 WebDAV 同步地址。" },
   "请先在「互传」页扫码连接电脑": { en: "Scan a code in Transfer to connect your computer first.", ja: "先に「転送」でコードを読み取り、パソコンに接続してください。", "zh-Hant": "請先在「互傳」頁掃碼連線電腦" },
   "同步失败：{0}": { en: "Sync failed: {0}", ja: "同期失敗：{0}", "zh-Hant": "同步失敗：{0}" },

@@ -2,7 +2,7 @@
   "expo": {
     "name": "TieZ",
     "slug": "tiez-mobile",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "scheme": "tiez",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.jimuzhe.tiez",
-      "buildNumber": "25",
+      "buildNumber": "26",
       "entitlements": {
         "com.apple.security.application-groups": [
           "group.com.jimuzhe.tiez.keyboard"
@@ -83,7 +83,7 @@
     },
     "android": {
       "package": "com.jimuzhe.tiez",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-android.png",
         "backgroundColor": "#ffffff"
